@@ -21,6 +21,7 @@ In this section, we provide guides and references to use the Tableau connector.
 **Supported Authentication Types:**
 - **Basic Auth** — Username and password authentication
 - **Access Token Auth** — Personal access token name and secret for token-based authentication
+- **Connected App Auth** — Tableau connected app (direct trust) client ID, secret ID, secret value, and username
 </Info>
 
 Configure and schedule Tableau metadata workflows from the OpenMetadata UI:
@@ -134,59 +135,54 @@ Specify your source credentials and verify the connection.
 
 Enter the connection details for Tableau. The right-hand panel in the UI displays inline help for each field.
 
-![Configure Service Connection](/public/images/connector2.0/metadata-ingestion/Dashboard/connection-details/tableau.png)
+<img src="/public/images/connector2.0/metadata-ingestion/Dashboard/connection-details/tableau-connection-form.png" alt="Tableau connection form with the Connection, Authentication, Scope and Options, and Advanced Config sections and the setup guide panel" />
 
 - **Host and Port**: URL or IP address of your installation of Tableau Server.
 - **Authentication Types**:
-    1. Basic Authentication
-    - Username: The name of the user whose credentials will be used to sign in.
-    - Password: The password of the user.
-    2. Access Token Authentication
-    - Personal Access Token: The personal access token name. For more information, see [Personal Access Tokens](https://help.tableau.com/current/server/en-us/security_personal_access_tokens.htm).
-    - Personal Access Token Secret: The personal access token value. For more information, see [Personal Access Tokens](https://help.tableau.com/current/server/en-us/security_personal_access_tokens.htm).
+    - **Basic Authentication**: Basic authentication requires the username and password of the user signing in.
+        - Username: The name of the user whose credentials will be used to sign in.
+        - Password: The password of the user.
+
+        <img src="/public/images/connector2.0/metadata-ingestion/Dashboard/connection-details/tableau-auth-basic.png" alt="Tableau connection form with the BasicAuth tab selected, showing the Username and Password fields" />
+
+    - **Access Token Authentication**: Access token authentication requires the personal access token name and the personal access token value.
+        - Personal Access Token: The personal access token name. For more information, see [Personal Access Tokens](https://help.tableau.com/current/server/en-us/security_personal_access_tokens.htm).
+        - Personal Access Token Secret: The personal access token value. For more information, see [Personal Access Tokens](https://help.tableau.com/current/server/en-us/security_personal_access_tokens.htm).
+
+        <img src="/public/images/connector2.0/metadata-ingestion/Dashboard/connection-details/tableau-auth-access-token.png" alt="Tableau connection form with the AccessTokenAuth tab selected, showing the Personal Access Token and Personal Access Token Secret fields" />
+
+    - **Connected App (Direct Trust)**: Connected app authentication, shown as `TableauConnectedAppAuth` in the form. It requires the client ID, secret ID, secret value, and username of the Tableau user.
+        - Client ID: The client ID of the Tableau connected app.
+        - Secret ID: The ID of the connected app secret.
+        - Secret Value: The value of the connected app secret. OpenMetadata stores it encrypted and shows it masked.
+        - Username: The Tableau user to sign in as. Ingestion runs with this user's permissions. On Tableau Cloud, this is the user's email address.
+
+        <img src="/public/images/connector2.0/metadata-ingestion/Dashboard/connection-details/tableau-auth-connected-app.png" alt="Tableau connection form with the TableauConnectedAppAuth tab selected, showing the Client ID, Secret ID, Username, and Secret Value fields" />
+
 - **API Version**: Tableau API version. If not provided, the version will be used from the Tableau server automatically. For a list of Tableau Server versions and their corresponding REST API and REST API schema versions, see [REST API Versions](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_concepts_versions.htm).
 - **Site Name**: This corresponds to the `contentUrl` attribute in the Tableau REST API. The `site_name` is the portion of the URL that follows the `/site/` in the URL.
 - **Pagination Limit**: The pagination limit will be used while querying the Tableau Graphql endpoint to get the data source information.
 - **Proxy URL**: Optional proxy URL for the Tableau server. If not provided, the hostPort will be used. This is used to generate the dashboard and chart URLs.
+- **Verify SSL**: Client SSL verification. Choose `no-ssl` (default), `ignore`, or `validate`. If you enable SSL verification, configure the SSL settings as described in [Securing Tableau Connection with SSL](#securing-tableau-connection-with-ssl-in-openmetadata).
 
-### Site Name
+<img src="/public/images/connector2.0/metadata-ingestion/Dashboard/connection-details/tableau-scope-options.png" alt="Tableau connection form with the Scope and Options section expanded, showing the Site Name, Pagination Limit, API Version, Proxy URL, and Verify SSL fields" />
+
+#### Site Name
 
 The Site Name field behaves differently depending on whether you're connecting to Tableau Cloud or Tableau Server.
 
-#### 1. Service Connection for Tableau Cloud
+- Service Connection for Tableau Cloud
+    If you're connecting to a cloud Tableau instance, add the `Site Name` with your site name.
+- Service Connection for a Default Tableau Site
+    For a default Tableau site, the `Site Name` field should be kept empty.
+- Service Connection for a Non-Default Tableau Site
+    For a non-default Tableau site, the `Site Name` field is required.
 
-If you're connecting to a cloud Tableau instance, add the `Site Name` with your site name.
+    ![Configure Service Connection - Non-default Site](/public/images/connector2.0/metadata-ingestion/Dashboard/connection-details/tableau-non-default-site.png)
 
-#### 2. Service Connection for a Default Tableau Site
-
-For a default Tableau site, the `Site Name` field should be kept empty.
-
-#### 3. Service Connection for a Non-Default Tableau Site
-
-For a non-default Tableau site, the `Site Name` field is required.
-
-![Configure Service Connection - Non-default Site](/public/images/connector2.0/metadata-ingestion/Dashboard/connection-details/tableau-non-default-site.png)
-
-<Tip>
-If `https://xxx.tableau.com/#/site/MarketingTeam/home` represents the homepage url for your Tableau site, the `MarketingTeam` from the url should be entered in the `Site Name` field.
-</Tip>
-
-### Authentication Type
-
-Tableau supports two authentication methods for the connector.
-
-#### 1. Basic Authentication
-
-Basic authentication requires the username and password of the user signing in.
-
-![Configure Service Connection - Basic Auth](/public/images/connector2.0/metadata-ingestion/Dashboard/connection-details/tableau-basic-auth.png)
-
-#### 2. Access Token Authentication
-
-Access token authentication requires the personal access token name and the personal access token value.
-For more information, see [Personal Access Tokens](https://help.tableau.com/current/server/en-us/security_personal_access_tokens.htm).
-
-![Configure Service Connection - Access Token Auth](/public/images/connector2.0/metadata-ingestion/Dashboard/connection-details/tableau-access-token-auth.png)
+    <Tip>
+    If `https://xxx.tableau.com/#/site/MarketingTeam/home` represents the homepage url for your Tableau site, the `MarketingTeam` from the url should be entered in the `Site Name` field.
+    </Tip>
 
 #### Test Connection
 
@@ -258,8 +254,18 @@ Make sure the **Tableau Metadata API** is enabled on your Tableau server. OpenMe
 
 ## Securing Tableau Connection with SSL in OpenMetadata
 
-To establish secure connections between OpenMetadata and Tableau, navigate to the `Advanced Config` section. Here, you can provide the CA certificate used for SSL validation by specifying the `caCertificate`. Alternatively, if both client and server require mutual authentication, you'll need to use all three parameters: `ssl_key`, `ssl_cert`, and `caCertificate`. In this case, `ssl_cert` is used for the client's SSL certificate, `ssl_key` for the private key associated with the SSL certificate, and `caCertificate` for the CA certificate to validate the server's certificate.
+To establish secure connections between OpenMetadata and Tableau, open the **Advanced Config** section. Under **Validate SSL Client Config**, provide the CA certificate that validates the server's certificate in **CA Certificate**.
 
-<img src="/public/images/connectors/ssl_tableau.png" alt="SSL Configuration" height="450px" />
+If both the client and the server require mutual authentication, provide all three fields:
+
+- **CA Certificate**: The CA certificate used for SSL validation.
+- **SSL Certificate**: The SSL certificate used for client authentication.
+- **SSL Key**: The private key associated with the SSL certificate.
+
+For each field, upload a `.pem`, `.crt`, or `.cer` file (maximum 1 MB), or paste the content.
+
+<img src="/public/images/connector2.0/metadata-ingestion/Dashboard/connection-details/tableau-ssl-config-1.png" alt="Advanced Config section with the Validate SSL Client Config fields, showing the CA Certificate upload area and text box and the SSL Certificate upload area" />
+
+<img src="/public/images/connector2.0/metadata-ingestion/Dashboard/connection-details/tableau-ssl-config-2.png" alt="Advanced Config section showing the SSL Certificate text box and the SSL Key upload area and text box" />
 
 <Related />
