@@ -491,7 +491,7 @@ Consistency
 
 **Properties**
 
-* `keyColumns`: The key column to use as the key for the comparison. Resolves to the primary key (if defined) if not set
+* `keyColumns`: The key column to use as the key for the comparison. Resolves to the primary key (if defined) if not set. Key values must be unique, and the column must be a supported key type (see **Key column types** below).
 * `useColumns`: The columns against which the comparison will done. If not provided it will use all the columns
 * `table2`: The table against which the comparison will be done. Must be the fully qualified name as defined in OpenMetadata
 * `threshold`: The threshold of different rows above which the test should fail -- default to 0
@@ -504,6 +504,18 @@ Consistency
 | ----------- | ----------- |
 |Number of rows **is greater** than the threshold (default to 0) | Failed ❌|
 |Number of rows **is less than or equal** to the threshold | Success ✅|
+
+**Key column types**
+
+A key column must be one of these types:
+
+- Integer or decimal types.
+- UUID, including `uniqueidentifier` on SQL Server.
+- String columns whose values contain only letters, digits, spaces, `-`, or `_`. Not supported on MySQL, where string keys must be UUIDs.
+
+Collate checks string columns by reading a sample of up to 64 rows. The column is accepted as a key only if every sampled value matches one of the rules above. A NULL, an empty sample, or any other character (for example `.`, `/`, `|`, or `:`) makes the test fail with `Cannot use a column of type Text(...) as a key`. The sample is not ordered, so a key with a few non-matching values can pass on one run and fail on another.
+
+If your key does not meet these rules, use a composite key made of supported columns, or create a view that exposes a supported key, for example a hash of the key column. Ingest the view into Collate so you can use it in the test. On SQL Server, `CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', SourceKey), 2)` returns a hexadecimal string that is a supported key.
 
 **YAML Config**
 
