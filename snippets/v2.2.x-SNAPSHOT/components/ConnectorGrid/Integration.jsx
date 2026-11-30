@@ -23,6 +23,7 @@ export const Integrations = () => {
                 { name: 'Cassandra', image: '/public/images/connectors/cassandra.webp', link: '/v2.2.x-SNAPSHOT/connectors/database/cassandra' },
                 { name: 'ClickHouse', image: '/public/images/connectors/clickhouse.webp', link: '/v2.2.x-SNAPSHOT/connectors/database/clickhouse' },
                 { name: 'ClickZetta', image: '/public/images/connectors/clickzetta.svg', link: '/v2.2.x-SNAPSHOT/connectors/database/clickzetta' },
+                { name: 'Cloudberry', image: '/public/images/connectors/cloudberry.png', link: '/v2.2.x-SNAPSHOT/connectors/database/cloudberry' },
                 { name: 'Cockroach', image: '/public/images/connectors/cockroach.png', link: '/v2.2.x-SNAPSHOT/connectors/database/cockroach' },
                 { name: 'Couchbase', image: '/public/images/connectors/couchbase.webp', link: '/v2.2.x-SNAPSHOT/connectors/database/couchbase' },
                 { name: 'Druid', image: '/public/images/connectors/druid.webp', link: '/v2.2.x-SNAPSHOT/connectors/database/druid' },
