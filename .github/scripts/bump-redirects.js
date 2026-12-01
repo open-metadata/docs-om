@@ -12,6 +12,8 @@
 //  5. Page moves local to the previous version (e.g. sdk/* -> api-reference/sdk/*) are
 //     copied to the new version when their destination exists there, even if the old
 //     source page is gone, so saved links to removed pages keep working.
+//  Afterwards flatten-redirects.js adds direct rules so page moves inside the new version
+//  never take two hops.
 const fs = require('fs');
 const nv = process.env.VERSION;
 const docs = JSON.parse(fs.readFileSync('docs.json', 'utf8'));
@@ -69,4 +71,6 @@ if (carried.length) {
 
 if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'changed=true\n');
 fs.writeFileSync('docs.json', JSON.stringify(docs, null, 2) + '\n');
+// Add direct /latest and unversioned rules for the new version's page moves.
+require('child_process').execFileSync('node', [`${__dirname}/flatten-redirects.js`], { stdio: 'inherit' });
 console.log(`Bumped ${cur} → ${nv}: ${JSON.stringify(stats)}`);
