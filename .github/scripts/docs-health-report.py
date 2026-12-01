@@ -19,6 +19,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -67,8 +68,20 @@ class Head(HTMLParser):
             self.title += data
 
 
-def request(url, method="GET", follow=False, timeout=30):
-    """Return (status, headers, body). Does not raise on HTTP errors."""
+def request(url, method="GET", follow=False, timeout=30, attempts=3):
+    """Return (status, headers, body). Does not raise on HTTP errors.
+
+    A network error or timeout (status 0) is retried, so one slow handshake does not
+    show up in the report as a broken page.
+    """
+    for i in range(attempts):
+        result = _request_once(url, method, follow, timeout)
+        if result[0] != 0 or i == attempts - 1:
+            return result
+        time.sleep(2 * (i + 1))
+
+
+def _request_once(url, method, follow, timeout):
     opener = urllib.request.build_opener() if follow else urllib.request.build_opener(NoFollow)
     req = urllib.request.Request(url, method=method, headers={"User-Agent": UA})
     try:
