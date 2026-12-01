@@ -7,7 +7,9 @@
 //     new version, so visitors never take two hops.
 //  3. Rules that point into the pre-release folder (<new>-SNAPSHOT) are renamed to <new>,
 //     since that folder becomes the released one.
-//  4. Page moves local to the previous version (e.g. sdk/* -> api-reference/sdk/*) are
+//  4. Rules that point at /latest (other than /latest itself) point straight at the new
+//     version, so no visitor takes the extra /latest hop.
+//  5. Page moves local to the previous version (e.g. sdk/* -> api-reference/sdk/*) are
 //     copied to the new version when their destination exists there, even if the old
 //     source page is gone, so saved links to removed pages keep working.
 const fs = require('fs');
@@ -38,7 +40,14 @@ for (const r of R) {
            && !fs.existsSync(r.source.split('/')[1])) { r.destination = r.destination.replace(`/${cur}`, `/${nv}`); stats.retired++; }
 }
 
-// 4. carry previous-version page moves to the new version
+// 4. no rule except /latest/:slug* itself may end on /latest: that is a second hop
+for (const r of R) {
+  if (r.source !== '/latest/:slug*' && (r.destination === '/latest' || r.destination.startsWith('/latest/'))) {
+    r.destination = `/${nv}` + r.destination.slice('/latest'.length); stats.moved++;
+  }
+}
+
+// 5. carry previous-version page moves to the new version
 const pageExists = route => ['.mdx', '.md', '/index.mdx'].some(e => fs.existsSync(route.slice(1) + e));
 const have = new Set(R.map(r => r.source));
 const carried = [];
