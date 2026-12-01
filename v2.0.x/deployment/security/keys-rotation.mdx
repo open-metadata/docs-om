@@ -90,7 +90,23 @@ If you run more than one server container, stop all of them before you start any
 </Tab>
 <Tab title="Kubernetes">
 
-These steps assume the keys are stored in the `openmetadata-jwt-keys` secret, as described in [Configure JWT Key Pairs for Kubernetes](/v2.0.x/deployment/security/enable-jwt-tokens#configure-jwt-key-pairs-for-kubernetes), and that the Helm release is named `openmetadata`.
+These steps assume the Helm release is named `openmetadata` and the keys are stored in the `openmetadata-jwt-keys` secret. Point the chart to that secret with `jwtTokenConfiguration.keysSecret` in your Helm values file:
+
+```yaml
+# openmetadata.prod.values.yml
+openmetadata:
+  config:
+    jwtTokenConfiguration:
+      keyId: "<new key ID>"
+      keysSecret:
+        secretRef: openmetadata-jwt-keys
+        publicKeySecretKey: public_key.der
+        privateKeySecretKey: private_key.der
+```
+
+The chart mounts the secret read-only at `/jwt-keys` in the server container and in the `run-db-migrations` init container, and sets `RSA_PUBLIC_KEY_FILE_PATH` and `RSA_PRIVATE_KEY_FILE_PATH` to the files there. `rsapublicKeyFilePath` and `rsaprivateKeyFilePath` are ignored while `keysSecret.secretRef` is set. `publicKeySecretKey` and `privateKeySecretKey` name the keys in the secret that hold each file.
+
+If you mount the keys with `extraVolumes` and `extraVolumeMounts` instead, as described in [Configure JWT Key Pairs for Kubernetes](/v2.0.x/deployment/security/enable-jwt-tokens#configure-jwt-key-pairs-for-kubernetes), the same steps apply. Skip the `keysSecret` values.
 
 1. Scale the OpenMetadata deployment to zero and wait for its pods to stop:
 
@@ -107,7 +123,7 @@ kubectl create secret generic openmetadata-jwt-keys \
   --namespace <namespace> --dry-run=client --output yaml | kubectl apply --filename -
 ```
 
-3. Set `openmetadata.config.jwtTokenConfiguration.keyId` to the new key ID in your Helm values file.
+3. Set `openmetadata.config.jwtTokenConfiguration.keyId` to the new key ID in your Helm values file. If the release doesn't use the secret yet, also set `keysSecret` as shown above.
 4. Upgrade the release. Helm restores the replica count from your values, and every pod starts with the new keys:
 
 ```bash
