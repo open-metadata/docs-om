@@ -53,8 +53,8 @@ export const ReleaseCarousel = () => {
         },
         {
             header: 'Hierarchical Lineage Maps',
-            image: '/public/images/how-to-guides/lineage/lineage-map-overview.png',
-            alt: 'Hierarchical lineage map at the Service Level',
+            image: '/public/images/release-2.1/modules/hierarchical-lineage.png',
+            alt: 'Lineage map at the Data Asset Level with the Layers selector and filters',
             text: (
                 <>The <strong>Lineage</strong> page now opens as a map you can zoom into. Start with an overview of your services and drill down one level at a time, all the way to individual fields, instead of reading one large graph of every table.</>
             ),
