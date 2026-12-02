@@ -7,8 +7,8 @@ export const ReleaseCarousel = () => {
     const SLIDES = [
         {
             header: 'OpenMetadata 2.1: AI Mode',
-            image: '/public/images/release-2.1/modules/ai-mode.png',
-            alt: 'AI mode Explore page with the new left navigation',
+            image: '/public/images/release-2.1/modules/ai-mode-home.png',
+            alt: 'AI mode home page with Platform Health, Your Data Estate, and Total Data Assets topics',
             text: (
                 <>AI mode is the primary experience in OpenMetadata 2.1, and Classic mode is deprecated. The release adds richer <strong>Data Quality</strong> and <strong>governance</strong>, including failure thresholds and <strong>change requests</strong>, a larger <strong>Context Center</strong>, a complete <strong>Metrics</strong> entity, <strong>hierarchical lineage maps</strong>, and <strong>Ontology Explorer</strong> with a knowledge graph. It also brings seven new connectors and many improvements to existing ones.</>
             ),
