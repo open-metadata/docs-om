@@ -3,7 +3,7 @@
 // Run from the repo root. Writes GITHUB_OUTPUT `changed=true` when it edits.
 //
 //  1. Unversioned and /latest rules that point at the previous version move to the new one.
-//  2. Rules from retired versions (/v1.9.x/:slug* -> /<prev>/:slug*) move straight to the
+//  2. Rules from retired versions (/v1.9.x/:slug* -> /<prev>/:slug*, and /v1.9.x -> /<prev>) move straight to the
 //     new version, so visitors never take two hops.
 //  3. Rules that point into the pre-release folder (<new>-SNAPSHOT) are renamed to <new>,
 //     since that folder becomes the released one.
@@ -38,7 +38,8 @@ for (const r of R) {
   const fromCur = r.destination === `/${cur}` || r.destination.startsWith(`/${cur}/`);
   if (!fromCur) continue;
   if (!versionedSource.test(r.source)) { r.destination = r.destination.replace(`/${cur}`, `/${nv}`); stats.moved++; }
-  else if (/^\/v\d+\.\d+\.x(?:-SNAPSHOT)?\/:slug\*$/.test(r.source) && r.source.split('/')[1] !== cur && r.source.split('/')[1] !== nv
+  // Both the wildcard (/v1.9.x/:slug*) and the bare version root (/v1.9.x).
+  else if (/^\/v\d+\.\d+\.x(?:-SNAPSHOT)?(?:\/:slug\*)?$/.test(r.source) && r.source.split('/')[1] !== cur && r.source.split('/')[1] !== nv
            && !fs.existsSync(r.source.split('/')[1])) { r.destination = r.destination.replace(`/${cur}`, `/${nv}`); stats.retired++; }
 }
 
