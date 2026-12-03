@@ -33,7 +33,7 @@ Complete the following steps to configure Custom OIDC SSO.
 5. Click **Save** to finish the SSO configuration.
 
 <Warning>
-Saving a new SSO configuration signs you out and redirects you to the login page. Run **Test Login** and sign in successfully before you save. A configuration that cannot sign you in locks you out. If **Test Login** has not passed, the form shows a warning with a **Save anyway** button.
+Saving a new SSO configuration signs you out and redirects you to the login page. Run **Test Login** and sign in successfully before you save. A configuration that can't sign you in locks you out. If **Test Login** hasn't passed, the form shows a warning with a **Save anyway** button.
 </Warning>
 
 ## Configuration Fields
@@ -54,7 +54,7 @@ Control whether new users can sign up through SSO.
 
 | Field | Description | Default |
 |---|---|---|
-| **Enable Self Sign Up** | Lets users create a OpenMetadata account automatically on their first OIDC login. Turn it on only if you trust all users from your OIDC provider. | On |
+| **Enable Self Sign Up** | Lets users create a OpenMetadata account automatically on their first OIDC login. Turn it off if you don't trust all users from your OIDC provider. | On |
 
 ### Authority
 
@@ -91,7 +91,7 @@ Configure the OIDC client credentials, discovery endpoint, and token behavior.
 | **Server URL** | The base URL of your OpenMetadata deployment, which OpenMetadata uses to build redirect URLs. The form fills it in from your OpenMetadata URL. | `https://openmetadata.company.com` |
 | **Callback URL** | The URL where your provider redirects after sign-in. The form fills it in as `{your-domain}/callback`. Add it to your provider's allowed redirect URIs. | `https://openmetadata.company.com/callback` |
 | **Prompt** | Controls the prompt your provider shows during sign-in: `none`, `login`, `consent`, or `select_account`. Leave it empty unless you need to force a specific behavior. OpenMetadata sends `none` itself when it re-authenticates a user silently. | Empty |
-| **Session Expiry** | How long, in seconds, a session stays valid for a confidential client. | `604800` (7 days) |
+| **Session Expiry** | How long, in seconds, a session stays valid for a confidential client. This is the OIDC-specific setting. OpenMetadata uses it only when the **Session Expiry** field in the **Advanced Configuration** card is empty. | `604800` (7 days) |
 | **End Session With Provider** | Ties the OpenMetadata session to your provider's session. See the list after this table. | Off |
 
 For **Scope**:
@@ -112,7 +112,7 @@ For **Prompt**:
 For **End Session With Provider**:
 
 - When on, OpenMetadata renews the provider's tokens on the provider's schedule while the user is active, and signs the user out when the provider rejects the refresh token. The token that OpenMetadata issues is shortened to that schedule, with a minimum of 120 seconds. A renewal never extends the session beyond **Session Expiry**.
-- When off, a session lasts for the configured **Session Expiry**.
+- When off, a session lasts for the configured session expiry.
 - The sign-out depends on the provider. Keycloak revokes refresh tokens together with the provider session, and Microsoft Entra ID doesn't.
 
 Select **Show advanced credential settings** to display five more fields.
@@ -152,7 +152,7 @@ Set the redirect, session, and sign-in behavior.
 | Field | Description | Default |
 |---|---|---|
 | **Additional Trusted Redirect URIs** | Extra redirect URIs allowed for the login flow, beyond the callback URL and the server's own callbacks. Each entry must match the requested redirect URI exactly (scheme, host, port, path, and query). | Empty |
-| **Session Expiry** | How long, in seconds, an authenticated session stays valid across all auth providers. The minimum is `3600`. If unset, OpenMetadata falls back to the legacy OIDC **Session Expiry**, then to the default. | `604800` |
+| **Session Expiry** | How long, in seconds, an authenticated session stays valid across all auth providers. The minimum is `3600`. If unset, OpenMetadata falls back to the **Session Expiry** field in the **OIDC Configuration** card, then to the default. | `604800` |
 | **Max Active Sessions Per User** | The maximum number of active sessions per user. When a user exceeds the limit, OpenMetadata revokes the least recently used sessions. | `5` |
 | **Enable Auto Redirect** | Redirects users from the sign-in page straight to your OIDC provider. | Off |
 
@@ -241,7 +241,7 @@ A token signed by the identity provider must name one of your configured clients
 
 - **Ended session**: OpenMetadata returns `401` and ends the session if the provider issued no refresh token, rejects the refresh token (`invalid_grant` or `invalid_token`), or returns no ID token that lasts more than 60 seconds. The browser then tries to sign the user in again at the identity provider without prompting, and shows the sign-in page if that does not succeed.
 - **No answer from the provider**: OpenMetadata returns `503` and keeps the session. The browser may still sign the user out.
-- **Session limit**: **Session Expiry** still caps the session. A renewal never extends it. Logging out or revoking a session ends it at once, but the ID token already issued stays valid until it expires, and the next renewal fails.
+- **Session limit**: the configured session expiry still caps the session. A renewal never extends it. Logging out or revoking a session ends it at once, but the ID token already issued stays valid until it expires, and the next renewal fails.
 
 ### Display Name and Picture
 
