@@ -33,354 +33,177 @@ Complete the following steps to configure Azure AD SSO.
 
 5. Click **Save** to finish the SSO configuration.
 
+<Warning>
+Saving a new SSO configuration signs you out and redirects you to the login page. Run **Test Login** and sign in successfully before you save. A configuration that cannot sign you in locks you out. If **Test Login** has not passed, the form shows a warning with a **Save anyway** button.
+</Warning>
+
 ## Configuration Fields
 
-This section lists all fields in the order they appear in the OpenMetadata SSO configuration form.
+This section lists the fields in the order they appear in the OpenMetadata SSO configuration form. Click **Show Hint** at the top of the form to display the field help beside the form.
 
-### Authentication Configuration
+### Basic Configuration
 
-Configure the identity provider connection and basic authentication behavior.
+Set the name that identifies this SSO configuration.
 
-#### Provider Name
+| Field | Description | Example |
+|---|---|---|
+| **Provider Name** | A human-readable name for this SSO configuration. It identifies the configuration in logs and the UI and doesn't affect authentication. | `Azure AD SSO` |
 
-- **Definition**: A human-readable name for this Azure AD SSO configuration.
-- **Example**: `Azure AD SSO`, `Company Azure AD`, `Microsoft Entra ID`
-- **Why it matters**: Helps identify this SSO configuration in logs and user interfaces.
+### Client Configuration
 
-#### Client Type
+Choose the client type and the sign-up behavior.
 
-- **Definition**: Defines whether the application is public (no client secret) or confidential (requires a client secret).
-- **Options**: `Public` | `Confidential`
-- **Example**: `Confidential`
-- **Why it matters**: Determines the security level and OAuth flow.
-- **Note**:
-  - Use `Confidential` for backend services and web applications.
-  - Use `Public` for single-page applications (SPAs) and mobile apps.
-  - Azure AD typically uses `Confidential` client type.
-  - You can't change **Client Type** after you save the configuration.
+| Field | Description | Default |
+|---|---|---|
+| **Client Type** | Whether the application is **Public** (no client secret) or **Confidential** (requires a client secret). **Client Type** can't be changed after you save the configuration, so the field is hidden when you edit a saved configuration. | **Confidential** |
+| **Enable Self Sign Up** | Lets users create a OpenMetadata account automatically on their first SSO login. Turn it off for stricter control over who gets access. | On |
 
-#### Enable Self Signup
+When **Client Type** is **Public**, this card also shows **Client ID** and **Callback URL**. See [Client-Specific Fields](#client-specific-fields).
 
-- **Definition**: Allows users to automatically create OpenMetadata accounts on their first SSO login.
-- **Options**: Enabled | Disabled
-- **Example**: Enabled
-- **Why it matters**: Controls whether new users join automatically or need manual provisioning.
-- **Note**: Disable for stricter control over user access.
+### Authority
 
-#### Authority
+Enter the address of the provider's authorization server.
 
-- **Definition**: Azure AD endpoint that issues tokens for your tenant.
-- **Example**: `https://login.microsoftonline.com/your-tenant-id`
-- **Why it matters**: Tells OpenMetadata which Azure AD tenant to authenticate against.
-- **Note**:
-  - Replace `your-tenant-id` with your actual Azure AD tenant ID.
-  - Use `common` for multi-tenant applications.
+| Field | Description | Example |
+|---|---|---|
+| **Authority** | The Azure AD endpoint that issues tokens for your tenant. Replace `your-tenant-id` with your Azure AD tenant ID. Use `common` for multi-tenant applications. This tells OpenMetadata which tenant to authenticate against. | `https://login.microsoftonline.com/your-tenant-id` |
 
-### Public Client Configuration
+### Client-Specific Fields
 
-When **Client Type** is set to **Public**, the form shows the following fields instead of **OIDC Configuration**.
+The next fields depend on the **Client Type** you selected.
 
-#### Client ID
+<Tabs>
+  <Tab title="Confidential">
+    #### OIDC Configuration
 
-- **Definition**: The client ID of the Azure AD application that OpenMetadata uses to identify itself.
-- **Why it matters**: A public client has no client secret, so the client ID is the only application credential.
+    Enter the OIDC client credentials and settings.
 
-#### Callback URL
+    | Field | Description | Default or example |
+    |---|---|---|
+    | **OIDC Client ID** (required) | The Application (client) ID of your app. Find it in **Azure AD** > **App registrations** > your app > **Overview** > **Application (client) ID**. | `12345678-1234-1234-1234-123456789012` |
+    | **OIDC Client Secret** (required) | The client secret of your app. Generate it in **Azure AD** > **App registrations** > **Certificates & secrets**. Store it securely and rotate it periodically. | `abc123def456ghi789jkl012mno345pqr678st` |
+    | **Scope** | The permissions OpenMetadata requests from Azure AD during sign-in. It also decides whether Azure AD returns a refresh token. | `openid`, `email`, `profile` |
+    | **OIDC Discovery URI** (required) | Azure AD's OpenID Connect metadata endpoint. Replace `your-tenant-id` with your Azure AD tenant ID. | `https://login.microsoftonline.com/your-tenant-id/v2.0/.well-known/openid-configuration` |
+    | **OIDC Tenant** | The Azure AD tenant identifier. It specifies which tenant to authenticate against. Use `common` for multi-tenant applications. | `your-tenant-id` or `company.onmicrosoft.com` |
+    | **OIDC Callback URL** | The redirect URL where Azure AD sends the sign-in response. This field is read-only. OpenMetadata fills it in as `{your-domain}/callback`. Copy it and add it to **Azure AD** > **App registrations** > **Authentication** > **Redirect URIs**. | Auto-generated |
+    | **OIDC Prompt** | Controls the prompt Azure AD shows during sign-in. Leave it empty unless you need to force a specific behavior. OpenMetadata sends `none` itself when it re-authenticates a user silently. | Empty |
+    | **OIDC Session Expiry** | How long, in seconds, a session stays valid for a confidential client. | `604800` (7 days) |
 
-- **Definition**: The redirect URL where Azure AD sends authentication responses after login.
-- **Note**:
-  - **This field is read-only**: OpenMetadata fills it in as `{your-domain}/callback`.
-  - Copy this URL and register it as an authorized redirect URI in your Azure AD application.
-  - Use HTTPS in production.
+    <Note>
+    To use the Authorization Code flow with MCP OAuth, add `offline_access` to **Scope**. Microsoft Entra ID returns refresh tokens only when the request includes the `offline_access` scope.
+    </Note>
 
-#### Authority
+    Select **Show advanced credential settings** to display four more fields.
 
-- **Definition**: The URL of the Azure AD authorization server.
-- **Why it matters**: Specifies where OpenMetadata sends authentication requests.
+    | Field | Description | Default |
+    |---|---|---|
+    | **OIDC Use Nonce** | Adds a nonce to each request to prevent replay attacks. | `false` |
+    | **Disable Pkce** | Turns off Proof Key for Code Exchange. Keep it off in most cases, because PKCE adds security to the authorization code flow. | Off |
+    | **OIDC Max Clock Skew** | The time difference, in seconds, that OpenMetadata tolerates between systems when it validates tokens. | `0` |
+    | **OIDC Max Age** | The `max_age` request parameter: the maximum time, in seconds, since the user last actively authenticated at Azure AD. Leave it empty so Azure AD can reuse its own session. A value of `0` is treated as not set. To force re-authentication on every login, set **OIDC Prompt** to `login` instead. | Empty |
+  </Tab>
+  <Tab title="Public">
+    #### Client Configuration (continued)
 
-#### Public Key URLs
+    Enter the client credentials for a public client.
 
-- **Definition**: One or more URLs where Azure AD publishes its JSON Web Token (JWT) signing keys.
-- **Why it matters**: OpenMetadata uses the keys to verify the signature of the tokens that Azure AD issues.
+    | Field | Description | Example |
+    |---|---|---|
+    | **Client ID** | The client ID of the Azure AD application that OpenMetadata uses to identify itself. A public client has no client secret, so the client ID is the only application credential. | `12345678-1234-1234-1234-123456789012` |
+    | **Callback URL** | The redirect URL where Azure AD sends the sign-in response. Enter the URL that you registered as a **Redirect URI** in your Azure AD application. Use HTTPS in production. | `https://myapp.com/callback` |
 
-#### Token Validation Algorithm
+    #### Security Configuration
 
-- **Options**: `RS256` | `RS384` | `RS512`
-- **Note**: The value must match the signing algorithm that Azure AD uses. Most providers use `RS256`.
+    Set how OpenMetadata verifies the signatures of the provider's tokens.
 
-### OIDC Configuration
+    | Field | Description | Example |
+    |---|---|---|
+    | **Public Key URLs** | One or more URLs where Azure AD publishes the keys that sign its tokens. OpenMetadata uses them to verify token signatures. Enter your own Azure AD URL, because the form has no default for Azure AD. | `https://login.microsoftonline.com/your-tenant-id/discovery/v2.0/keys` |
+  </Tab>
+</Tabs>
 
-Configure the OIDC client credentials and token handling. These fields appear when **Client Type** is set to **Confidential**.
+### Identity Configuration
 
-#### OIDC Client ID
+Map claims from the identity token, a JSON Web Token (JWT), to OpenMetadata user identities and team assignments.
 
-- **Definition**: The Application (client) ID for OIDC authentication with Azure AD.
-- **Example**: `12345678-1234-1234-1234-123456789012`
-- **Why it matters**: Identifies your application to Azure AD in OIDC flows.
-- **Note**: Found in **Azure AD** > **App registrations** > **Your app** > **Overview** > **Application (client) ID**.
-
-#### OIDC Client Secret
-
-- **Definition**: Secret key for confidential client authentication.
-- **Example**: `abc123def456ghi789jkl012mno345pqr678st`
-- **Why it matters**: Required to securely authenticate with Azure AD.
-- **Note**:
-  - Generate in **Azure AD** > **App registrations** > **Certificates & secrets**.
-  - Store securely and rotate periodically.
-
-#### OIDC Request Scopes
-
-- **Definition**: Permissions requested from Azure AD during authentication.
-- **Default**: `openid email profile`
-- **Example**: `openid email profile offline_access`
-- **Why it matters**: Defines what user information OpenMetadata can access and whether Azure AD returns a refresh token.
-- **Note**: For Azure authorization code flow with MCP OAuth, include `offline_access` so Azure AD can issue refresh tokens. Microsoft Entra ID returns refresh tokens only when the request includes the `offline_access` scope.
-
-#### OIDC Discovery URI
-
-- **Definition**: Azure AD's OpenID Connect metadata endpoint.
-- **Example**: `https://login.microsoftonline.com/your-tenant-id/v2.0/.well-known/openid-configuration`
-- **Why it matters**: Allows OpenMetadata to automatically discover Azure AD's OIDC endpoints.
-- **Note**: Replace `your-tenant-id` with your actual Azure AD tenant ID.
-
-#### OIDC Custom Parameters
-
-- **Definition**: Additional parameters to include in OIDC authentication requests.
-- **Example**: `{"prompt": "select_account", "domain_hint": "company.com"}`
-- **Why it matters**: Allows customization of Azure AD authentication behavior.
-- **Note**: Common parameters include `prompt`, `domain_hint`, `login_hint`.
-
-#### OIDC Tenant
-
-- **Definition**: Azure AD tenant identifier.
-- **Example**: `your-tenant-id` or `company.onmicrosoft.com`
-- **Why it matters**: Specifies which Azure AD tenant to authenticate against.
-- **Note**: Use `common` for multi-tenant applications.
-
-#### OIDC Callback URL
-
-- **Definition**: URL where Azure AD redirects after authentication.
-- **Example**: `https://yourapp.company.com/callback`
-- **Why it matters**: Must be registered in your Azure AD app configuration.
-- **Note**:
-  - **This field is read-only**: it is auto-populated as `{your-domain}/callback`.
-  - Copy this URL and add it to **Azure AD** > **App registrations** > **Authentication** > **Redirect URIs**.
-
-#### OIDC Prompt
-
-- **Definition**: Controls Azure AD's authentication prompt behavior.
-- **Options**: `none`, `login`, `consent`, `select_account`
-- **Default**: Empty. Leave it empty unless you need to force a specific behavior. OpenMetadata sends `none` itself when it re-authenticates a user silently.
-- **Example**: `select_account`
-- **Why it matters**: Defines how the login experience behaves for users.
-- **Note**:
-  - `login`: Always prompt for credentials.
-  - `consent`: Prompt for permissions.
-  - `select_account`: Show account picker.
-
-#### Advanced Configuration
-
-The following fields are grouped under **Advanced Config** in the UI (collapsed by default):
-
-##### OIDC Use Nonce
-
-- **Definition**: Prevents replay attacks in OIDC flows.
-- **Default**: `false`
-- **Why it matters**: Enhances security by ensuring each authentication request is unique.
-
-##### OIDC Disable PKCE
-
-- **Definition**: Disables Proof Key for Code Exchange.
-- **Default**: `false`
-- **Why it matters**: PKCE adds security to the authorization code flow.
-- **Note**: Should remain `false` (enabled) in most cases.
-
-##### OIDC Max Clock Skew
-
-- **Definition**: Maximum allowed time difference in seconds between systems when validating tokens.
-- **Example**: `0`
-- **Why it matters**: Prevents token validation failures due to minor clock differences between servers.
-
-##### OIDC Token Validity
-
-- **Definition**: Duration in seconds that tokens remain valid.
-- **Default**: `3600`
-- **Example**: `3600`
-- **Why it matters**: Balances token lifetime against security requirements.
-- **Note**: The value must be positive. OpenMetadata rejects a zero or negative value, and falls back to `3600` at runtime if an invalid value is ever persisted.
-
-##### OIDC Max Age
-
-- **Definition**: The `max_age` request parameter, in seconds, that OpenMetadata sends to the identity provider.
-- **Default**: Empty.
-- **Why it matters**: Leave it empty so the identity provider can reuse its own session. A value of `0` is treated as not set. To force users to re-enter their credentials, set **OIDC Prompt** to `login`.
-
-##### OIDC Session Expiry
-
-- **Definition**: How long user sessions remain valid in seconds.
-- **Default**: `604800` (7 days)
-- **Example**: `604800`
-- **Why it matters**: Controls session timeout for confidential clients.
-
-##### End Session With Identity Provider
-
-- **Definition**: Controls whether OpenMetadata ties a user session to the identity provider's session.
-- **Default**: `false`
-- **Note**:
-  - Available for confidential OIDC clients only.
-  - When on, OpenMetadata renews the identity provider's tokens on the provider's schedule while the user is active. It signs the user out when the provider rejects the refresh token. The token that OpenMetadata issues is shortened to that schedule, with a minimum of 120 seconds. A renewal never extends the session beyond **OIDC Session Expiry**.
-  - When off, a session lasts for the configured **OIDC Session Expiry**.
-  - The sign-out depends on the provider. Keycloak revokes refresh tokens together with the provider session, and Microsoft Entra ID doesn't.
-
-### JWT Claims
-
-Map identity token claims to OpenMetadata user identities and team assignments.
-
-#### JWT Principal Claims
-
-- **Definition**: JWT fields used to identify users in OpenMetadata. The first claim that returns a value is used.
-- **Default**: `["preferred_username", "email", "upn", "sub"]`
-- **Example**: `["preferred_username", "email", "sub"]`
-- **Why it matters**: Determines how users are matched to their OpenMetadata accounts.
-- **Note**:
-  - At least one claim in this list must correspond to the user's email address. OpenMetadata uses this to identify and match authenticated users to their OpenMetadata accounts.
-  - Common Azure AD claims: `email`, `preferred_username`, `upn`, `sub`.
-  - Order matters: the first matching claim is used.
+| Field | Description | Example |
+|---|---|---|
+| **Email Claim** | The JWT claim that contains the user's email address. When set, OpenMetadata identifies users by email. It generates the username from the email prefix and adds a random suffix if two users share a prefix. If the claim isn't in the token, OpenMetadata falls back to **Jwt Principal Claims**. | `email` |
+| **Display Name Claim** | The JWT claim that contains the user's display name. OpenMetadata uses it only when **Email Claim** is set. If the claim is missing, it uses the email prefix. | `name` |
+| **Jwt Principal Claims** (Deprecated) | The claims that identify a user. OpenMetadata uses the first claim that returns a value. | `preferred_username`, `email`, `upn`, `sub` |
+| **Jwt Principal Claims Mapping** (Deprecated) | Maps JWT claims to OpenMetadata user fields. Use the format `openmetadata_field:jwt_claim`. Only `email` and `username` are valid targets. | `email:email`, `username:preferred_username` |
+| **Jwt Team Claim Mapping** | The claim that holds team or department information, used to assign users to teams at login. | `department`, `jobTitle`, `groups` |
 
 <Warning>
-**Important**: Incorrect claims will lock out all users including admins. The default values (`preferred_username`, `email`, `upn`, `sub`) work for most Azure AD configurations. Only change if you have custom claim requirements.
+Incorrect **Jwt Principal Claims** lock out all users, including admins. The default values (`preferred_username`, `email`, `upn`, `sub`) work for most Azure AD configurations. The claims must exist in the tokens that Azure AD issues. Change them only if you have custom claim requirements.
 </Warning>
 
-#### JWT Principal Claims Mapping
+- **Jwt Principal Claims**: at least one claim must correspond to the user's email address. Order matters. Common Azure AD claims are `email`, `preferred_username`, `upn`, `sub`.
+- **Jwt Principal Claims Mapping**: any key other than `email` or `username`, such as `name` or `firstName`, makes the service fail on startup with a validation error. The mapping is rarely needed. The display name is derived automatically from the standard OIDC claims. To include `given_name` and `family_name`, make sure Azure AD adds them to the ID token.
+- **Jwt Team Claim Mapping**: the team must already exist in OpenMetadata and must be of type **Group**. Team names are case-sensitive. Common Azure AD attributes are `department`, `jobTitle`, `companyName`, and `officeLocation`. To use the `groups` claim, configure group membership claims in **Azure AD** > **App registrations** > **Token configuration**.
 
-**Definition**: Maps JSON Web Token (JWT) claims to OpenMetadata user profile fields.
+### Advanced Configuration
 
-**Supported keys**: Only `email` and `username` are valid mapping targets in `jwtPrincipalClaimsMapping`.
+Set the redirect, session, and sign-in behavior.
 
-**Example**:
+| Field | Description | Default |
+|---|---|---|
+| **Additional Trusted Redirect URIs** | Extra redirect URIs allowed for the login flow, beyond the callback URL and the server's own callbacks. Each entry must match the requested redirect URI exactly (scheme, host, port, path, and query). | Empty |
+| **Session Expiry** | How long, in seconds, an authenticated session stays valid across all auth providers. The minimum is `3600`. If unset, OpenMetadata falls back to the legacy **OIDC Session Expiry**, then to the default. | `604800` |
+| **Max Active Sessions Per User** | The maximum number of active sessions per user. When a user exceeds the limit, OpenMetadata revokes the least recently used sessions. | `5` |
+| **Enable Auto Redirect** | Redirects users from the sign-in page straight to Azure AD. | Off |
 
-```yaml
-["email:email", "username:preferred_username"]
-```
+### Admins
 
-**Why it matters**: Controls how SSO login data maps to user profiles in OpenMetadata.
+Grant admin access to specific users.
 
-**Format**: `openmetadata_field:jwt_claim` (for example, `"email:email"`).
+| Field | Description | Example |
+|---|---|---|
+| **Admin Emails** | Email addresses of users who get admin access. Matching is case-insensitive. A matching user who already exists becomes an admin. If no user exists, OpenMetadata creates an admin account with a username derived from the email. Takes precedence over **Admin Principals** if both are set. | `admin@company.com` |
 
-<Note>
-**Note**: The display name is derived automatically from standard OIDC/JWT claims, so you don't need to configure it using `jwtPrincipalClaimsMapping`. If you need richer name handling, make sure Azure's app registration includes `given_name` and `family_name` as optional claims in the ID token.
-</Note>
+### Domain Configuration
 
-<Warning>
-**Important**: Using any other key (for example, `name` or `firstName`) will cause the service to fail on startup with a validation error. JWT Principal Claims Mapping is rarely needed. The default JWT Principal Claims handle user identification correctly for most Azure AD configurations.
-</Warning>
+Restrict which email domains can sign in, and set the email domain for bots.
 
-#### JWT Team Claim Mapping
+| Field | Description | Example |
+|---|---|---|
+| **Allowed Email Domains** | Email domains allowed to sign in. Matching is case-insensitive, and users outside these domains are rejected. If empty, all domains are allowed. | `company.com` |
+| **Bot Domain** | The email domain for system-created bots, for example `ingestion-bot@{botDomain}`. | `openmetadata.org` |
 
-- **Definition**: Azure AD claim containing team or department information for automatic team assignment in OpenMetadata.
-- **Example**: `department`, `jobTitle`, `groups`
-- **Why it matters**: Automatically assigns users to existing OpenMetadata teams based on their Azure AD attributes at login.
-- **Note**:
-  - Common Azure AD attributes: `department`, `jobTitle`, `companyName`, `officeLocation`.
-  - To use the `groups` claim, configure group membership claims in **Azure AD** > **App registrations** > **Token configuration**.
-  - The team must already exist in OpenMetadata for assignment to work.
-  - Only teams of type **Group** can be auto-assigned. Team names are case-sensitive.
+### Connection Configuration
 
-### Authorizer Configuration
+Control how OpenMetadata connects to the provider and uses its roles.
 
-Control which users and domains are permitted to access OpenMetadata.
+| Field | Description | Default |
+|---|---|---|
+| **Enable Secure Socket Connection** (Deprecated) | A deprecated setting that no longer has an effect. | Off |
+| **Use Roles from Provider** | Assigns OpenMetadata roles from the roles that Azure AD returns in the token. | Off |
 
-#### Admin Principals
+When you turn on **Use Roles from Provider**:
 
-- **Definition**: Users granted admin access in OpenMetadata.
-- **Example**: `["admin", "superuser"]`
-- **Why it matters**: Grants full admin privileges in OpenMetadata.
-- **Note**: Enter usernames only, not email addresses. Use the part of the email before `@` (for example, for `admin@company.com`, enter `admin`). The value must match what Azure AD returns for the claim configured in **JWT Principal Claims**.
+- Roles must be in the Azure AD token and must match existing OpenMetadata role names.
+- Roles sync on every login, so a role change in Azure AD takes effect the next time the user signs in.
+- If the token omits the roles claim, OpenMetadata treats it as no roles. A fresh sign-in then removes the roles and administrator access that the provider no longer grants.
+- Roles from the provider can promote a user to Admin, but a sign-in never demotes an admin assigned through **Admin Emails** or **Admin Principals**.
 
-#### Principal Domain
+### Deprecated
 
-- **Definition**: Default domain for user principals.
-- **Example**: `company.com`
-- **Why it matters**: Used to construct full user identifiers when only a username is provided.
+These fields are deprecated. Use the replacements in the table.
 
-#### Enforce Principal Domain
-
-- **Definition**: Restricts login to users belonging to the configured Principal Domain.
-- **Default**: `false`
-- **Example**: `true`
-- **Why it matters**: Adds an extra layer of security by limiting access to a specific domain.
-
-#### Enable Secure Socket Connection
-
-- **Definition**: Enables Secure Sockets Layer/Transport Layer Security (SSL/TLS) for all SSO communication.
-- **Default**: `false`
-- **Example**: `true`
-- **Why it matters**: Ensures encrypted communication between OpenMetadata and Azure AD.
-- **Note**: Recommended in production environments.
-
-#### Allowed Domains
-
-- **Definition**: List of email domains permitted to authenticate with OpenMetadata.
-- **Example**: `["company.com", "subsidiary.com"]`
-- **Why it matters**: Provides fine-grained control over which email domains can log in via Azure AD.
-- **Note**:
-  - Works in conjunction with **Enforce Principal Domain**.
-  - Useful for multi-tenant scenarios or when allowing specific external domains.
-  - Leave empty if you only use a single domain configured in **Principal Domain**.
-
-#### Use Roles From Provider
-
-- **Definition**: Use roles returned by Azure AD in the token to assign OpenMetadata roles.
-- **Default**: `false`
-- **Why it matters**: Enables role-based access control driven by your Azure AD role assignments.
-- **Note**: Roles must be included in the Azure AD token and must match existing OpenMetadata role names.
-  - Roles sync on every login. A role change in Azure AD takes effect the next time the user signs in.
-  - If the token omits the roles claim entirely, OpenMetadata treats it as no roles. Some providers leave the claim out once a user's last role is removed.
-  - A fresh sign-in then removes the roles and administrator access that the provider no longer grants.
-  - Roles from the provider can promote a user to Admin. A sign-in never demotes an admin assigned through **Admin Principals**.
-
-#### Default OAuth Role
-
-- **Definition**: Default role assigned to new users when they first sign in via SSO self-signup.
-- **Example**: `DataConsumer`
-- **Why it matters**: Controls the starting permission level for new users who join through self-signup.
-- **Note**: Leave empty to create users without any role. Requires **Enable Self Signup** to be active. The role must already exist in OpenMetadata.
-
-### Summary
-
-Quick reference of all configuration fields and their example values.
-
-| Field | Example / Default |
+| Field | Replacement |
 |---|---|
-| Provider Name | Azure AD SSO |
-| Client Type | Confidential |
-| Enable Self Signup | Enabled |
-| Authority | `https://login.microsoftonline.com/your-tenant-id` |
-| OIDC Client ID | 12345678-1234-1234-1234-123456789012 |
-| OIDC Client Secret | abc123def456... |
-| OIDC Request Scopes | openid email profile offline_access |
-| OIDC Discovery URI | `https://login.microsoftonline.com/{tenant}/v2.0/.well-known/openid-configuration` |
-| OIDC Custom Parameters | `{"prompt": "select_account"}` |
-| OIDC Tenant | your-tenant-id |
-| OIDC Callback URL | `https://yourapp.company.com/callback` (read-only) |
-| OIDC Prompt | select_account |
-| OIDC Use Nonce | false |
-| OIDC Disable PKCE | false |
-| OIDC Max Clock Skew | 0 |
-| OIDC Token Validity | 3600 |
-| OIDC Max Age | Leave empty |
-| OIDC Session Expiry | 604800 |
-| JWT Principal Claims | `["preferred_username", "email", "upn", "sub"]` |
-| JWT Principal Claims Mapping | `["email:email", "username:preferred_username"]` |
-| JWT Team Claim Mapping | department |
-| Admin Principals | `["admin", "superuser"]` |
-| Principal Domain | company.com |
-| Enforce Principal Domain | false |
-| Enable Secure Socket Connection | true |
-| Allowed Domains | `["company.com"]` |
-| Use Roles From Provider | false |
-| Default OAuth Role | DataConsumer |
+| **Admin Principals** | Use **Admin Emails**. Admin Principals takes usernames (the part of the email before `@`), not full email addresses. |
+| **Principal Domain** | Use **Bot Domain** for bots and **Allowed Email Domains** for domain restrictions. |
+| **Enable Enforce Principal Domain** | Use **Allowed Email Domains**. |
+| **Allowed Domains** | Use **Allowed Email Domains**. |
 
+### Default OAuth Role
+
+The last **Advanced Configuration** card in the form has one field.
+
+| Field | Description | Example |
+|---|---|---|
+| **Default OAuth Role** | The role assigned to new OAuth users during self sign-up. If you leave it empty, OpenMetadata creates users without any role. It applies only when **Enable Self Sign Up** is on, and the role must already exist in OpenMetadata. | `DataConsumer` |
 
 ## Troubleshooting
 

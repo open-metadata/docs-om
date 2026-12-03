@@ -31,409 +31,200 @@ Complete the following steps to configure Custom OIDC SSO.
 
 5. Click **Save** to finish the SSO configuration.
 
+<Warning>
+Saving a new SSO configuration signs you out and redirects you to the login page. Run **Test Login** and sign in successfully before you save. A configuration that cannot sign you in locks you out. If **Test Login** has not passed, the form shows a warning with a **Save anyway** button.
+</Warning>
+
 ## Configuration Fields
 
-This section lists all fields in the order they appear in the OpenMetadata SSO configuration form.
+This section lists the fields in the order they appear in the OpenMetadata SSO configuration form. Click **Show Hint** at the top of the form to display the field help beside the form. The Custom OIDC form has no **Client Type** option. It always shows the OIDC client settings.
 
-### General Configuration
+### Basic Configuration
 
-Configure the identity provider connection and basic authentication behavior.
+Set the name that identifies this SSO configuration.
 
-#### Provider Name
+| Field | Description | Example |
+|---|---|---|
+| **Provider Name** | A human-readable name for this SSO configuration. It identifies the configuration in logs and the UI and doesn't affect authentication. | `Company SSO`, `Keycloak SSO` |
 
-- **Definition**: A human-readable name for this OIDC configuration instance.
-- **Example**: `Company SSO`, `Internal Auth`, `Keycloak SSO`
-- **Why it matters**: Helps identify this SSO configuration in logs and user interfaces.
-- **Note**: This is a display name and doesn't affect authentication functionality.
+### Client Configuration
 
-#### Enable Self Signup
+Control whether new users can sign up through SSO.
 
-- **Definition**: Allows new users to create OpenMetadata accounts through OIDC authentication.
-- **Default**: `false`
-- **Why it matters**: Controls whether unknown users can automatically create accounts.
-- **Note**: Enable only if you trust all users from your OIDC provider.
+| Field | Description | Default |
+|---|---|---|
+| **Enable Self Sign Up** | Lets users create a OpenMetadata account automatically on their first OIDC login. Turn it on only if you trust all users from your OIDC provider. | On |
 
-#### Authority
+### Authority
 
-- **Definition**: Base URL of your OIDC provider's authentication server.
-- **Example**: `https://auth.yourcompany.com` or `https://keycloak.company.com/realms/your-realm`
-- **Why it matters**: OpenMetadata uses this to discover OIDC endpoints and validate tokens.
-- **Note**: Must be publicly accessible and return a valid OIDC discovery document at `/.well-known/openid-configuration`.
+Enter the address of the provider's authorization server.
 
-#### Public Key Urls
+| Field | Description | Example |
+|---|---|---|
+| **Authority** | The base URL of your OIDC provider's authentication server. OpenMetadata uses it to discover OIDC endpoints and validate tokens. | `https://auth.yourcompany.com` or `https://keycloak.company.com/realms/your-realm` |
 
-- **Definition**: URLs pointing to the OIDC provider's public keys used to verify token signatures.
-- **Example**: `https://auth.yourcompany.com/oauth2/v3/certs`
-- **Why it matters**: OpenMetadata fetches public keys from these URLs to validate JSON Web Token (JWT) signatures from your provider.
-- **Note**: Enter each URL and press Enter. Leave empty to use keys from the discovery document.
+### Security Configuration
 
-#### Token Validation Algorithm
+Set how OpenMetadata verifies the signatures of the provider's tokens.
 
-- **Definition**: Algorithm used to validate JWT token signatures from the OIDC provider.
-- **Default**: `RS256`
-- **Options**: `RS256`, `RS384`, `RS512`, `HS256`, `HS384`, `HS512`
-- **Example**: `RS256`
-- **Why it matters**: Must match the signing algorithm configured in your OIDC provider.
+| Field | Description | Default or example |
+|---|---|---|
+| **Public Key URLs** | URLs where your OIDC provider publishes the keys that sign its tokens. OpenMetadata uses them to validate token signatures. Enter each URL and press Enter. | `https://auth.yourcompany.com/oauth2/v3/certs` |
+| **Token Validation Algorithm** | The algorithm OpenMetadata uses to validate token signatures. It must match the signing algorithm of your provider. Options: `RS256`, `RS384`, `RS512`, `HS256`, `HS384`, `HS512`. | `RS256` |
 
 ### OIDC Configuration
 
 Configure the OIDC client credentials, discovery endpoint, and token behavior.
 
-#### Id
+| Field | Description | Default or example |
+|---|---|---|
+| **Type** | The identity provider type, for example Google or Azure. | `custom-oidc` |
+| **ID** (required) | The OAuth 2.0 client ID issued by your OIDC provider. Find it in your provider's application settings. | `my-custom-oidc-client-12345` |
+| **Secret** (required) | The OAuth 2.0 client secret issued by your OIDC provider. Keep it secure. | `abc123-secret-xyz789` |
+| **Scope** | The OAuth 2.0 scopes that OpenMetadata requests. See the list after this table. | `openid email profile` |
+| **Discovery URI** (required) | Your provider's OpenID Connect metadata endpoint. It is usually `{authority}/.well-known/openid-configuration`. It must be publicly accessible and return a valid OIDC discovery document. | `https://auth.yourcompany.com/.well-known/openid-configuration` |
+| **Preferred Jws Algorithm** | The preferred JSON Web Signature algorithm for token validation, used when the provider supports several. It must match the algorithm your provider uses to sign tokens. | `RS256` |
+| **Response Type** | The OAuth 2.0 response type for the authorization flow. Options: `code`, `token`, `id_token`. The Authorization Code flow (`code`) is the most secure. | `code` |
+| **Client Authentication Method** | How OpenMetadata authenticates itself to your provider. It must match the method configured in your provider. Options: `client_secret_basic`, `client_secret_post`, `client_secret_jwt`, `private_key_jwt`. | `client_secret_post` |
+| **Tenant** (required) | The tenant or realm identifier for a multi-tenant provider. The form marks this field as required even if your provider is single-tenant. | `your-tenant-id` or `company-realm` |
+| **Server URL** | The base URL of your OpenMetadata deployment, which OpenMetadata uses to build redirect URLs. The form fills it in from your OpenMetadata URL. | `https://openmetadata.company.com` |
+| **Callback URL** | The URL where your provider redirects after sign-in. The form fills it in as `{your-domain}/callback`. Add it to your provider's allowed redirect URIs. | `https://openmetadata.company.com/callback` |
+| **Prompt** | Controls the prompt your provider shows during sign-in: `none`, `login`, `consent`, or `select_account`. Leave it empty unless you need to force a specific behavior. OpenMetadata sends `none` itself when it re-authenticates a user silently. | Empty |
+| **Session Expiry** | How long, in seconds, a session stays valid for a confidential client. | `604800` (7 days) |
+| **End Session With Provider** | Ties the OpenMetadata session to your provider's session. See the list after this table. | Off |
 
-- **Definition**: OAuth2 client identifier issued by your OIDC provider.
-- **Example**: `my-custom-oidc-client-12345`
-- **Why it matters**: Identifies your application to the OIDC provider.
-- **Note**: Found in your OIDC provider's application settings.
+For **Scope**:
 
-#### Secret
+- `openid` is required for OIDC.
+- `profile` gives access to user profile information.
+- `email` gives access to the user's email address.
+- `groups` gives access to group memberships, if your provider supports it.
+- `offline_access` is needed for a confidential client so the provider issues a refresh token (Okta, Microsoft Entra ID, Auth0). Google issues a refresh token only when the user sees its consent screen. Without a refresh token, the user signs in again each time the ID token expires.
 
-- **Definition**: OAuth2 client secret issued by your OIDC provider.
-- **Example**: `abc123-secret-xyz789`
-- **Why it matters**: Authenticates your application with the OIDC provider.
-- **Note**: Keep this value secure. Never expose it in client-side code.
+For **Prompt**:
 
-#### Scope
+- `login`: always prompt for credentials.
+- `consent`: prompt for permissions.
+- `select_account`: show the account picker.
+- `none`: silent authentication, which can fail if the user isn't signed in.
 
-- **Definition**: OAuth2 scopes to request from the OIDC provider.
-- **Default**: `openid profile email`
-- **Example**: `openid profile email groups`
-- **Why it matters**: Determines what user information OpenMetadata can access.
-- **Note**:
-  - `openid`: Required for OIDC.
-  - `profile`: Access to user profile information.
-  - `email`: Access to user email address.
-  - `groups`: Access to user group memberships (if supported by your provider).
-  - `offline_access`: Needed for a confidential client so the provider issues a refresh token (Okta, Microsoft Entra ID, Auth0). Google issues a refresh token only when the user sees its consent screen. Without a refresh token, the user signs in again each time the ID token expires.
+For **End Session With Provider**:
 
-#### DiscoveryUri
+- When on, OpenMetadata renews the provider's tokens on the provider's schedule while the user is active, and signs the user out when the provider rejects the refresh token. The token that OpenMetadata issues is shortened to that schedule, with a minimum of 120 seconds. A renewal never extends the session beyond **Session Expiry**.
+- When off, a session lasts for the configured **Session Expiry**.
+- The sign-out depends on the provider. Keycloak revokes refresh tokens together with the provider session, and Microsoft Entra ID doesn't.
 
-- **Definition**: Your OIDC provider's OpenID Connect metadata endpoint.
-- **Example**: `https://auth.yourcompany.com/.well-known/openid-configuration`
-- **Why it matters**: Allows OpenMetadata to automatically discover the provider's OIDC endpoints.
-- **Note**: Usually `{authority}/.well-known/openid-configuration`.
+Select **Show advanced credential settings** to display five more fields.
 
-#### PreferredJwsAlgorithm
+| Field | Description | Default |
+|---|---|---|
+| **Use Nonce** | Adds a nonce to each request to prevent replay attacks. | `false` |
+| **Disable Pkce** | Turns off Proof Key for Code Exchange. Keep it off in most cases, because PKCE adds security to the authorization code flow. | Off |
+| **Max Clock Skew** | The time difference, in seconds, that OpenMetadata tolerates between systems when it validates tokens. | `0` |
+| **Token Validity** (Deprecated) | Ignored. OpenMetadata no longer issues its own token after OIDC authentication. The browser presents the provider's ID token, and the provider sets its lifetime. | `3600` |
+| **Max Age** | The `max_age` request parameter: the maximum time, in seconds, since the user last actively authenticated at the provider. Leave it empty so the provider can reuse its own session. A value of `0` is treated as not set. To force re-authentication on every login, set **Prompt** to `login` instead. | Empty |
 
-- **Definition**: Preferred JSON Web Signature algorithm for token validation.
-- **Default**: `RS256`
-- **Example**: `RS256`
-- **Why it matters**: Specifies the preferred algorithm when the provider supports multiple signing options.
-- **Note**: Must match the algorithm your OIDC provider uses to sign tokens.
+### Identity Configuration
 
-#### ResponseType
+Map claims from the identity token, a JSON Web Token (JWT), to OpenMetadata user identities and team assignments.
 
-- **Definition**: OAuth2 response type for the authorization flow.
-- **Default**: `code`
-- **Options**: `code`, `token`, `id_token`
-- **Example**: `code`
-- **Why it matters**: Determines which OAuth2 flow is used. Authorization Code flow (`code`) is the most secure.
-
-#### ClientAuthenticationMethod
-
-- **Definition**: Method used to authenticate the client with the OIDC provider.
-- **Default**: `client_secret_post`
-- **Options**: `client_secret_basic` | `client_secret_post` | `client_secret_jwt` | `private_key_jwt`
-- **Example**: `client_secret_post`
-- **Why it matters**: Must match the client authentication method configured in your OIDC provider.
-
-#### Tenant
-
-- **Definition**: Tenant identifier if your OIDC provider supports multi-tenancy.
-- **Example**: `your-tenant-id` or `company-realm`
-- **Why it matters**: Identifies the specific tenant or realm within a multi-tenant OIDC provider.
-- **Note**: Leave empty if your provider is single-tenant.
-
-#### ServerUrl
-
-- **Definition**: Base URL of your OpenMetadata deployment.
-- **Example**: `https://openmetadata.company.com`
-- **Why it matters**: Used internally to construct redirect URLs.
-- **Note**: **This field is read-only**: it is auto-populated based on your OpenMetadata deployment URL.
-
-#### CallbackUrl
-
-- **Definition**: URL where the OIDC provider redirects after authentication.
-- **Example**: `https://openmetadata.company.com/callback`
-- **Why it matters**: Must be registered in your OIDC provider configuration.
-- **Note**:
-  - **This field is read-only**: it is auto-populated as `{your-domain}/callback`.
-  - Copy this URL and add it to your OIDC provider's allowed redirect URIs list.
-
-#### Prompt
-
-- **Definition**: Controls the OIDC provider's authentication prompt behavior.
-- **Options**: `none`, `login`, `consent`, `select_account`
-- **Default**: Empty. Leave it empty unless you need to force a specific behavior. OpenMetadata sends `none` itself when it re-authenticates a user silently.
-- **Example**: `login`
-- **Why it matters**: Defines how the login experience behaves for users.
-- **Note**:
-  - `login`: Always prompt for credentials.
-  - `none`: Use existing session silently (SSO).
-  - `consent`: Prompt for permissions.
-
-#### Advanced Configuration
-
-The following fields are grouped under **Advanced Config** in the UI (collapsed by default):
-
-##### UseNonce
-
-- **Definition**: Security feature to prevent replay attacks in OIDC flows.
-- **Default**: `false`
-- **Why it matters**: Enhances security by ensuring each authentication request is unique.
-
-##### disablePkce
-
-- **Definition**: Whether to disable Proof Key for Code Exchange.
-- **Default**: `false`
-- **Why it matters**: PKCE adds security to the authorization code flow.
-- **Note**: Should remain `false` (enabled) in most cases.
-
-##### MaxClockSkew
-
-- **Definition**: Maximum allowed time difference in seconds between systems when validating tokens.
-- **Default**: `0`
-- **Why it matters**: Prevents token validation failures due to minor clock differences between servers.
-
-##### MaxAge
-
-- **Definition**: The `max_age` request parameter, in seconds, that OpenMetadata sends to the identity provider.
-- **Default**: Empty.
-- **Why it matters**: Leave it empty so the identity provider can reuse its own session. A value of `0` is treated as not set. To force users to re-enter their credentials, set **Prompt** to `login`.
-
-##### OIDC Session Expiry
-
-- **Definition**: How long user sessions remain valid in seconds.
-- **Default**: `604800` (7 days)
-- **Why it matters**: Controls session timeout for confidential clients.
-
-##### Session Expiry
-
-- **Definition**: How long an authenticated session remains valid across all authentication providers, in seconds.
-- **Default**: Empty. OpenMetadata then uses **OIDC Session Expiry** when it is set, and otherwise `604800`.
-- **Why it matters**: The minimum is `3600` seconds.
-
-##### Max Active Sessions Per User
-
-- **Definition**: The maximum number of active authenticated sessions each user can have.
-- **Default**: `5`
-- **Why it matters**: When a user exceeds the limit, OpenMetadata revokes the least recently used sessions.
-
-### JWT Claims
-
-Map identity token claims to OpenMetadata user identities and team assignments.
-
-#### Jwt Principal Claims
-
-- **Definition**: JWT claims used to identify users in OpenMetadata. The first claim that returns a value is used.
-- **Default**: `["email", "preferred_username", "sub"]`
-- **Example**: `["email", "username", "sub"]`
-- **Why it matters**: Determines how users are matched to their OpenMetadata accounts.
-- **Note**: At least one claim must correspond to the user's email address.
+| Field | Description | Example |
+|---|---|---|
+| **Email Claim** | The JWT claim that contains the user's email address. When set, OpenMetadata identifies users by email. It generates the username from the email prefix and adds a random suffix if two users share a prefix. If the claim isn't in the token, OpenMetadata falls back to **Jwt Principal Claims**. | `email` |
+| **Display Name Claim** | The JWT claim that contains the user's display name. OpenMetadata uses it only when **Email Claim** is set. If the claim is missing, it uses the email prefix. | `name` |
+| **Jwt Principal Claims** (Deprecated) | The claims that identify a user. OpenMetadata uses the first claim that returns a value. | `email`, `preferred_username`, `sub` |
+| **Jwt Principal Claims Mapping** (Deprecated) | Maps JWT claims to OpenMetadata user fields. Use the format `openmetadata_field:jwt_claim`. Only `email` and `username` are valid targets. | `email:email`, `username:preferred_username` |
+| **Jwt Team Claim Mapping** | The claim that holds team or department information, used to assign users to teams at login. | `department`, `groups` |
 
 <Warning>
-**Important**: Incorrect claims will lock out all users including admins. The default values (`email`, `preferred_username`, `sub`) work for most standard OIDC providers. Verify with your provider's documentation before changing.
+Incorrect **Jwt Principal Claims** lock out all users, including admins. The default values (`email`, `preferred_username`, `sub`) work for most providers. The claims must exist in the tokens that your provider issues. Change them only if you have custom claim requirements.
 </Warning>
 
-#### Jwt Principal Claims Mapping
+- **Jwt Principal Claims**: at least one claim must correspond to the user's email address. Order matters.
+- **Jwt Principal Claims Mapping**: any key other than `email` or `username`, such as `name` or `firstName`, makes the service fail on startup with a validation error. The mapping is rarely needed. The display name is derived automatically from the standard OIDC claims.
+- **Jwt Team Claim Mapping**: the team must already exist in OpenMetadata and must be of type **Group**. Team names are case-sensitive.
 
-**Definition**: Maps JSON Web Token (JWT) claims to OpenMetadata user profile fields.
+### Advanced Configuration
 
-**Supported keys**: Only `email` and `username` are valid mapping targets in `jwtPrincipalClaimsMapping`.
+Set the redirect, session, and sign-in behavior.
 
-**Example**:
+| Field | Description | Default |
+|---|---|---|
+| **Additional Trusted Redirect URIs** | Extra redirect URIs allowed for the login flow, beyond the callback URL and the server's own callbacks. Each entry must match the requested redirect URI exactly (scheme, host, port, path, and query). | Empty |
+| **Session Expiry** | How long, in seconds, an authenticated session stays valid across all auth providers. The minimum is `3600`. If unset, OpenMetadata falls back to the legacy OIDC **Session Expiry**, then to the default. | `604800` |
+| **Max Active Sessions Per User** | The maximum number of active sessions per user. When a user exceeds the limit, OpenMetadata revokes the least recently used sessions. | `5` |
+| **Enable Auto Redirect** | Redirects users from the sign-in page straight to your OIDC provider. | Off |
 
-```yaml
-["email:email", "username:preferred_username"]
-```
+### Admins
 
-**Why it matters**: Controls how SSO login data maps to user profiles in OpenMetadata.
+Grant admin access to specific users.
 
-**Format**: `openmetadata_field:jwt_claim` (for example, `"email:email"`).
+| Field | Description | Example |
+|---|---|---|
+| **Admin Emails** | Email addresses of users who get admin access. Matching is case-insensitive. A matching user who already exists becomes an admin. If no user exists, OpenMetadata creates an admin account with a username derived from the email. Takes precedence over **Admin Principals** if both are set. | `admin@company.com` |
 
-<Note>
-**Note**: The display name is derived automatically from standard OIDC/JWT claims, so you don't need to configure it using `jwtPrincipalClaimsMapping`. If you need richer name handling, make sure your OIDC provider is configured to include `given_name` and `family_name` as claims in the ID token. OpenMetadata picks them up automatically.
-</Note>
+### Domain Configuration
 
-<Warning>
-**Important**: Using any other key (for example, `name` or `firstName`) will cause the service to fail on startup with a validation error.
-</Warning>
+Restrict which email domains can sign in, and set the email domain for bots.
 
-#### Email Claim
+| Field | Description | Example |
+|---|---|---|
+| **Allowed Email Domains** | Email domains allowed to sign in. Matching is case-insensitive, and users outside these domains are rejected. If empty, all domains are allowed. | `company.com` |
+| **Bot Domain** | The email domain for system-created bots, for example `ingestion-bot@{botDomain}`. | `openmetadata.org` |
 
-- **Definition**: The claim in the sign-in token that contains the user's email address. When set, OpenMetadata resolves the user by email address. If you set **Jwt Principal Claims Mapping**, the mapping wins. **Email Claim** applies only when the mapping is empty.
-- **Example**: `email`, `upn`
-- **Why it matters**: OpenMetadata identifies the user by email address.
-- **Note**:
-  - If the claim is missing or invalid, OpenMetadata falls back to **Jwt Principal Claims**. If that has no values, sign-in fails.
-  - The claim must be present in the ID token that the identity provider issues.
+### Connection Configuration
 
-#### Display Name Claim
+Control how OpenMetadata connects to the provider and uses its roles.
 
-- **Definition**: The claim in the sign-in token that contains the user's display name.
-- **Example**: `name`
-- **Why it matters**: OpenMetadata uses this field only when **Email Claim** is set, and the provider's name replaces the stored display name on every sign-in.
-- **Note**: If you leave it empty, OpenMetadata reads the standard name claims: `name`, `displayName`, or the first and last name.
+| Field | Description | Default |
+|---|---|---|
+| **Enable Secure Socket Connection** (Deprecated) | A deprecated setting that no longer has an effect. | Off |
+| **Use Roles from Provider** | Assigns OpenMetadata roles from the roles that your provider returns in the token. | Off |
 
-<img src="/public/images/how-to-guides/sso/google-oidc-105.png" alt="Email Claim and Display Name Claim fields in the SSO form" />
+When you turn on **Use Roles from Provider**:
 
-#### Jwt Team Claim Mapping
+- Roles must be in the provider's token and must match existing OpenMetadata role names.
+- Roles sync on every login, so a role change at the provider takes effect the next time the user signs in.
+- If the token omits the roles claim, OpenMetadata treats it as no roles. A fresh sign-in then removes the roles and administrator access that the provider no longer grants.
+- Roles from the provider can promote a user to Admin, but a sign-in never demotes an admin assigned through **Admin Emails** or **Admin Principals**.
 
-- **Definition**: JWT claim containing team or department information for automatic team assignment in OpenMetadata.
-- **Example**: `department`, `groups`, `organization`, `team`
-- **Why it matters**: Automatically assigns users to existing OpenMetadata teams based on their OIDC provider attributes at login.
-- **Note**:
-  - Ensure the claim is included in the ID token by your OIDC provider.
-  - Common attributes: `department`, `organization`, `groups`, `roles`.
-  - The team must already exist in OpenMetadata for assignment to work.
-  - Only teams of type **Group** can be auto-assigned. Team names are case-sensitive.
+### Deprecated
 
-#### Enable Auto Redirect
+These fields are deprecated. Use the replacements in the table.
 
-- **Definition**: Automatically redirects users to the OIDC Identity Provider without showing the OpenMetadata login page.
-- **Default**: `false`
-- **Why it matters**: Provides a seamless SSO experience: users already authenticated with the IdP are logged in automatically.
-- **Note**: Disable if you need users to be able to choose between SSO and other login methods.
-
-### Authorizer Configuration
-
-Control which users and domains are permitted to access OpenMetadata.
-
-#### Admin Principals
-
-- **Definition**: Users granted admin access in OpenMetadata.
-- **Example**: `["admin", "sysadmin", "john.doe"]`
-- **Why it matters**: Grants full admin privileges in OpenMetadata.
-- **Note**: Enter usernames only, not email addresses. Use the part of the email before `@` (for example, for `admin@company.com`, enter `admin`).
-
-#### Principal Domain
-
-- **Definition**: Default domain appended to usernames when the domain is not present in claims.
-- **Example**: `company.com`
-- **Why it matters**: Ensures consistent user identification across systems.
-- **Note**: Optional: only needed if usernames don't include domain information.
-- **Deprecated**: Use **Allowed Email Domains** for domain restrictions.
-
-#### Enforce Principal Domain
-
-- **Definition**: Restricts login to users belonging to the configured Principal Domain.
-- **Default**: `false`
-- **Example**: `true`
-- **Why it matters**: Adds an extra layer of security by limiting access to a specific domain.
-- **Deprecated**: Use **Allowed Email Domains** instead.
-
-#### Enable Secure Socket Connection
-
-- **Definition**: Enables Secure Sockets Layer/Transport Layer Security (SSL/TLS) for all SSO communication.
-- **Default**: `false`
-- **Example**: `true`
-- **Why it matters**: Ensures encrypted communication between OpenMetadata and your OIDC provider.
-- **Note**: Recommended in production environments.
-
-#### Allowed Email Domains
-
-- **Definition**: The email domains that users must belong to in order to sign in to OpenMetadata.
-- **Example**: `["company.com"]`
-- **Why it matters**: Restricts which email domains can sign in. When set, it replaces **Allowed Domains** and **Enforce Principal Domain**, which are deprecated.
-- **Note**: OpenMetadata rejects creating a user outside these domains. The check is skipped for bots and for `basic` and `openmetadata` authentication.
-
-<img src="/public/images/how-to-guides/sso/google-oidc-107.png" alt="Allowed Email Domains field in the SSO form" />
-
-#### Allowed Email Registration Domains
-
-- **Definition**: Domains allowed to register new accounts via SSO self-signup.
-- **Example**: `company.com`
-- **Why it matters**: Restricts which email domains can create new OpenMetadata accounts through self-signup.
-- **Note**: Use `"all"` to allow any domain. Leave empty to block all self-signup registrations. Requires **Enable Self Signup** to be active.
-
-#### Allowed Domains
-
-- **Definition**: List of email domains permitted to authenticate with OpenMetadata.
-- **Example**: `["company.com", "external-partner.com"]`
-- **Why it matters**: Provides fine-grained control over which email domains can authenticate via your OIDC provider.
-- **Note**:
-  - Works in conjunction with **Enforce Principal Domain**.
-  - Leave empty if you only use a single domain configured in **Principal Domain**.
-- **Deprecated**: Use **Allowed Email Domains** instead.
-
-#### Use Roles From Provider
-
-- **Definition**: Use roles returned by the OIDC provider in the token to assign OpenMetadata roles.
-- **Default**: `false`
-- **Why it matters**: Enables role-based access control driven by your provider's role assignments.
-- **Note**: Roles must be included in the token and must match existing OpenMetadata role names.
-  - Roles sync on every login. A role change at the provider takes effect the next time the user signs in.
-  - If the token omits the roles claim entirely, OpenMetadata treats it as no roles. Some providers leave the claim out once a user's last role is removed.
-  - A fresh sign-in then removes the roles and administrator access that the provider no longer grants.
-  - Roles from the provider can promote a user to Admin. A sign-in never demotes an admin assigned through **Admin Principals**.
-
-#### Default OAuth Role
-
-- **Definition**: Default role assigned to new users when they first sign in via SSO self-signup.
-- **Example**: `DataConsumer`
-- **Why it matters**: Controls the starting permission level for new users who join through self-signup.
-- **Note**: Leave empty to create users without any role. Requires **Enable Self Signup** to be active. The role must already exist in OpenMetadata.
-
-### Summary
-
-Quick reference of all configuration fields and their example values.
-
-| Field | Example / Default |
+| Field | Replacement |
 |---|---|
-| Provider Name | Company SSO |
-| Enable Self Signup | false |
-| Authority | `https://auth.yourcompany.com` |
-| Public Key Urls | `https://auth.yourcompany.com/oauth2/v3/certs` |
-| Token Validation Algorithm | RS256 |
-| Id | my-custom-oidc-client-12345 |
-| Secret | abc123-secret-xyz789 |
-| Scope | openid profile email |
-| DiscoveryUri | `https://auth.yourcompany.com/.well-known/openid-configuration` |
-| PreferredJwsAlgorithm | RS256 |
-| ResponseType | code |
-| ClientAuthenticationMethod | client_secret_post |
-| Tenant | your-tenant-id |
-| ServerUrl | `https://openmetadata.company.com` (read-only) |
-| CallbackUrl | `https://openmetadata.company.com/callback` (read-only) |
-| Prompt | login |
-| UseNonce | false |
-| disablePkce | false |
-| MaxClockSkew | 0 |
-| MaxAge | Leave empty |
-| OIDC Session Expiry | 604800 |
-| Session Expiry | Leave empty |
-| Max Active Sessions Per User | 5 |
-| Jwt Principal Claims | `["email", "preferred_username", "sub"]` |
-| Jwt Principal Claims Mapping | `["email:email"]` |
-| Email Claim | `email` |
-| Display Name Claim | `name` |
-| Jwt Team Claim Mapping | department |
-| Enable Auto Redirect | false |
-| Admin Principals | `["admin", "sysadmin"]` |
-| Principal Domain (deprecated) | company.com |
-| Enforce Principal Domain (deprecated) | false |
-| Enable Secure Socket Connection | true |
-| Allowed Email Domains | `["company.com"]` |
-| Allowed Email Registration Domains | company.com |
-| Allowed Domains (deprecated) | `["company.com"]` |
-| Use Roles From Provider | false |
-| Default OAuth Role | DataConsumer |
+| **Admin Principals** | Use **Admin Emails**. Admin Principals takes usernames (the part of the email before `@`), not full email addresses. |
+| **Principal Domain** | Use **Bot Domain** for bots and **Allowed Email Domains** for domain restrictions. |
+| **Enable Enforce Principal Domain** | Use **Allowed Email Domains**. |
+| **Allowed Domains** | Use **Allowed Email Domains**. |
 
-### Common OIDC Provider Examples
+### Registration and Default Role
+
+The last **Advanced Configuration** card in the form has two fields.
+
+| Field | Description | Example |
+|---|---|---|
+| **Allowed Email Registration Domains** | The email domains allowed to sign up on the platform through SSO self sign-up. Enter `all` to allow any domain. Leave it empty to block all self sign-up registrations. It applies only when **Enable Self Sign Up** is on. | `company.com` |
+| **Default OAuth Role** | The role assigned to new users during self sign-up. If you leave it empty, OpenMetadata creates users without any role. It applies only when **Enable Self Sign Up** is on, and the role must already exist in OpenMetadata. | `DataConsumer` |
+
+## Common OIDC Provider Examples
 
 Sample configurations for popular OIDC-compliant identity providers.
 
 **Keycloak**
+
 ```
 Authority: https://keycloak.company.com/realms/your-realm
-Id: openmetadata-client
+ID: openmetadata-client
 Scope: openid profile email groups
 ```
 
 **Authentik**
+
 ```
 Authority: https://auth.company.com/application/o/openmetadata/
-Id: your-client-id
+ID: your-client-id
 Scope: openid profile email groups
 ```
 
@@ -443,13 +234,13 @@ With a confidential client, OpenMetadata passes the identity provider's ID token
 
 ### Token Validation
 
-A token signed by the identity provider must name one of your configured clients (`clientId`) in its audience, or OpenMetadata rejects the request with `401`. For confidential clients, the token's issuer must also match the issuer in the provider's discovery document. Tokens signed by OpenMetadata itself, such as bot tokens and personal access tokens, are not subject to these checks.
+A token signed by the identity provider must name one of your configured clients in its audience, or OpenMetadata rejects the request with `401`. For confidential clients, the token's issuer must also match the issuer in the provider's discovery document. Tokens signed by OpenMetadata itself, such as bot tokens and personal access tokens, are not subject to these checks.
 
 ### Session Renewal
 
 - **Ended session**: OpenMetadata returns `401` and ends the session if the provider issued no refresh token, rejects the refresh token (`invalid_grant` or `invalid_token`), or returns no ID token that lasts more than 60 seconds. The browser then tries to sign the user in again at the identity provider without prompting, and shows the sign-in page if that does not succeed.
 - **No answer from the provider**: OpenMetadata returns `503` and keeps the session. The browser may still sign the user out.
-- **Session limit**: The session expiry (**Session Expiry**, or **OIDC Session Expiry** when **Session Expiry** is not set) still caps the session. A renewal never extends it. Logging out or revoking a session ends it at once, but the ID token already issued stays valid until it expires, and the next renewal fails.
+- **Session limit**: **Session Expiry** still caps the session. A renewal never extends it. Logging out or revoking a session ends it at once, but the ID token already issued stays valid until it expires, and the next renewal fails.
 
 ### Display Name and Picture
 
@@ -459,7 +250,7 @@ OpenMetadata also stores the picture from the standard `picture` claim when it i
 
 ### MCP Sign-In and Self Sign-Up
 
-Model Context Protocol (MCP) sign-in reads the claims mapping like web sign-in, including claim names that contain a colon. It does not read **Email Claim**. Opening `/signup` directly, without a pending self-sign-up user, redirects to the sign-in page.
+MCP sign-in reads the claims mapping like web sign-in, including claim names that contain a colon. It does not read **Email Claim**. Opening `/signup` directly, without a pending self-sign-up user, redirects to the sign-in page.
 
 ## Troubleshooting
 
