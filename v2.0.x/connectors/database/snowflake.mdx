@@ -239,6 +239,27 @@ To monitor ingestion progress or view the service you just added, go to **Settin
 
 <MetadataAgentDatabase />
 
+## COPY INTO Lineage from Cloud Storage
+
+When data is loaded into a table with `COPY INTO` from an external stage in cloud storage, the lineage depends on the **Use Access History for Lineage** setting.
+
+- **Use Access History for Lineage on (default)**: OpenMetadata reads the loads from Snowflake's `COPY_HISTORY` and creates lineage from a **Storage Container** to the table. It does not create lineage from a Snowflake Stage to the table. Only stages with an `s3://`, `azure://`, `gcs://`, or `https://` location are used. Internal Snowflake stages are skipped.
+- **Use Access History for Lineage off**: The legacy query-log parser runs instead, and `COPY_HISTORY` is not read. Container to Table lineage is not created.
+
+If **Use Access History for Lineage** is on but the configured role can't read `ACCESS_HISTORY`, ingestion falls back to the legacy parser. In that case `COPY_HISTORY` is not read either.
+
+For the Storage Container to Table lineage to appear:
+
+1. Ingest the storage location that the stage points to with the matching storage connector, for example the [S3 storage connector](/v2.0.x/connectors/storage/s3). An existing Snowflake Stage in OpenMetadata does not count as a match.
+2. Make sure the ingested Container is in the search index. OpenMetadata finds the Container by searching for the stage's location. If the Container was ingested recently, or search results look stale, see [Reindexing Search](/v2.0.x/how-to-guides/admin-guide/reindexing-search).
+3. Run the lineage workflow after the storage ingestion finishes. The workflow only reads loads inside its **Query Log Duration** window.
+
+If no ingested Container matches the stage location, the workflow skips that load and logs a message like `COPY edge unresolved: no Container ingested for stage` followed by the stage location. For more information, see [COPY INTO Lineage Is Missing](/v2.0.x/connectors/database/snowflake/troubleshooting#copy-into-lineage-is-missing).
+
+<Note>
+In OpenMetadata 2.0.x, the Container path must match the stage location exactly. From OpenMetadata 2.1.0, it also tries path variants, for example with and without a trailing slash, or `s3a://` for `s3://`.
+</Note>
+
 ## Dynamic Tables in View Lineage
 
 OpenMetadata processes a Snowflake dynamic table the same way as a view or a materialized view. During metadata ingestion, it stores the dynamic table's DDL as the table's definition. The DDL is the `CREATE DYNAMIC TABLE ... AS SELECT` statement. The lineage workflow then parses that definition and creates lineage from the source tables to the dynamic table.
