@@ -33,273 +33,174 @@ Before you start, get the IdP Entity ID, IdP SSO Login URL, and IdP X.509 Certif
 
 5. Click **Save** to finish the SSO configuration.
 
+<Warning>
+Saving a new SSO configuration signs you out and redirects you to the login page. Run **Test Login** and sign in successfully before you save. A configuration that can't sign you in locks you out. If **Test Login** hasn't passed, the form shows a warning with a **Save anyway** button.
+</Warning>
+
 ## Setup Workflow
 
 To configure SAML authentication, follow these steps:
 
-1. **Get OpenMetadata Service Provider details** from the configuration form:
-   - **SP Entity ID**: Auto-generated, read-only.
-   - **Assertion Consumer Service (ACS) URL**: Auto-generated, read-only.
+1. Get the OpenMetadata Service Provider details from the **Service Provider (SP)** section of the form:
+    - **SP Entity ID**: Defaults to your OpenMetadata URL.
+    - **Assertion Consumer Service URL**: Defaults to `{your-domain}/callback`.
 
-2. **Configure your Identity Provider**:
-   - Create a new SAML application in your IdP (ADFS, Okta, Azure AD, and so on).
-   - Copy the **SP Entity ID** and paste it as the Entity ID / Application ID in your IdP.
-   - Copy the **ACS URL** and paste it as the Reply URL / Callback URL / Consumer URL in your IdP.
-   - Configure user attribute and claim mappings in your IdP.
+2. Configure your identity provider:
+    1. Create a new SAML application in your IdP (ADFS, Okta, Azure AD, and so on).
+    2. Copy the **SP Entity ID** and enter it as the Entity ID or Application ID in your IdP.
+    3. Copy the **Assertion Consumer Service URL** and enter it as the Reply URL, Callback URL, or Consumer URL in your IdP.
+    4. Configure the user attribute and claim mappings in your IdP.
 
-3. **Get Identity Provider details** from your IdP:
-   - IdP Entity ID
-   - IdP SSO Login URL
-   - IdP X.509 Certificate
+3. Get the following details from your IdP:
+    - IdP Entity ID.
+    - IdP SSO Login URL.
+    - IdP X.509 Certificate.
 
-4. Complete the configuration in OpenMetadata, run **Test Login**, and then click **Save**.
+4. Enter the IdP details in OpenMetadata, run **Test Login**, and then click **Save**.
+
+If the values differ from the defaults, change **SP Entity ID** and **Assertion Consumer Service URL** in OpenMetadata to match what you registered in your IdP. The values must match exactly, or SAML sign-in fails.
 
 ## Configuration Fields
 
-This section lists all fields in the order they appear in the OpenMetadata SSO configuration form.
+This section lists the fields in the order they appear in the OpenMetadata SSO configuration form. Click **Show Hint** at the top of the form to display the field help beside the form.
 
-<Tip>
-The configuration form includes an XML upload area at the top. Upload your IdP's SAML metadata XML file to auto-fill the IdP Entity ID, IdP SSO Login URL, and IdP X.509 Certificate fields automatically.
-</Tip>
+At the top of the form, an upload area accepts your IdP's SAML metadata XML file. Click **Click to upload** or drag and drop the file. OpenMetadata parses it and fills in the **IdP Entity ID**, **IdP SSO Login URL**, and **IdP X.509 Certificate** fields.
 
-### General Configuration
+### Basic Configuration
 
-Configure the SAML provider name and sign-up behavior.
+Set the name that identifies this SSO configuration.
 
-#### Provider Name
+| Field | Description | Example |
+|---|---|---|
+| **Provider Name** | A human-readable name for this SSO configuration. It identifies the configuration in logs and the UI and doesn't affect authentication. | `ADFS SSO`, `Company SAML`, `Okta SAML` |
 
-- **Definition**: A human-readable name for this SAML SSO configuration instance.
-- **Example**: `ADFS SSO`, `Company SAML`, `Okta SAML`
-- **Why it matters**: Helps identify this SSO configuration in logs and user interfaces.
-- **Note**: This is a display name and doesn't affect authentication functionality.
+### Client Configuration
 
-#### Enable Self Signup
+Control whether new users can sign up through SSO.
 
-- **Definition**: Allows users to automatically create OpenMetadata accounts on their first SAML login.
-- **Options**: Enabled | Disabled
-- **Example**: Enabled
-- **Why it matters**: Controls whether new SAML users can join automatically or need manual approval.
-- **Note**: Disable for stricter control over user access.
+| Field | Description | Default |
+|---|---|---|
+| **Enable Self Sign Up** | Lets users create an OpenMetadata account automatically on their first SAML login. Turn it off for stricter control over who gets access. | On |
 
-### Identity Provider (IdP) Configuration
+### SAML Configuration
 
-Enter the details provided by your identity provider to establish the SAML trust relationship.
+The **SAML Configuration** card groups the fields in three sections: **Identity Provider (IdP)**, **Service Provider (SP)**, and **Security Configuration**.
 
-#### IdP Entity ID
+#### Identity Provider (IdP)
 
-- **Definition**: Unique identifier for the Identity Provider.
-- **Example**: `https://adfs.company.com/adfs/services/trust`
-- **Why it matters**: SAML messages use this to identify the IdP.
-- **Note**: Must match exactly what is configured in your IdP.
+Enter the details from your identity provider to establish the SAML trust relationship.
 
-#### IdP SSO Login URL
+| Field | Description | Example |
+|---|---|---|
+| **IdP Entity ID** (required) | The unique identifier of the identity provider. It is usually the same as the SSO login URL. It must match exactly what your IdP uses. | `https://adfs.company.com/adfs/services/trust` |
+| **IdP SSO Login URL** (required) | The URL where OpenMetadata redirects users to authenticate with the IdP. Your IdP administrator usually provides it. | `https://adfs.company.com/adfs/ls/` |
+| **IdP X.509 Certificate** | The IdP signing certificate or certificates, used to verify SAML assertions. Enter a Privacy-Enhanced Mail (PEM) certificate or a concatenated PEM bundle. A single base64 DER certificate is also accepted. Include the `BEGIN CERTIFICATE` and `END CERTIFICATE` lines. | `-----BEGIN CERTIFICATE-----` |
+| **Name ID Format** | The format of the SAML NameID element that identifies users. The email format is the most common and recommended. OpenMetadata derives the username as the part before `@`. | `urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress` |
 
-- **Definition**: URL where users are redirected to authenticate with the IdP.
-- **Example**: `https://adfs.company.com/adfs/ls/`
-- **Why it matters**: This is where authentication requests are sent.
-- **Note**: Usually provided by your IdP administrator.
+For **IdP X.509 Certificate**:
 
-#### IdP X.509 Certificate
+- Saving requires at least one currently valid certificate. OpenMetadata refuses a new or changed certificate unless it is standard PEM text and at least one certificate in it is currently valid. Expired or not-yet-valid certificates don't count while another certificate is currently valid, which allows a rollover. An unchanged certificate that has since expired isn't refused.
+- At runtime, OpenMetadata trusts every configured IdP certificate, including expired and future rollover ones. The server starts even when a saved certificate has expired. OpenMetadata doesn't drop retired certificates on its own, so remove a certificate you no longer trust.
 
-- **Definition**: Public certificate used to verify SAML assertions from the IdP.
-- **Example**: `-----BEGIN CERTIFICATE-----\nMIIC...certificate content...\n-----END CERTIFICATE-----`
-- **Why it matters**: Ensures SAML assertions are genuinely from your IdP.
-- **Note**:
-  - Must include the full certificate with `BEGIN CERTIFICATE` and `END CERTIFICATE` lines.
-  - Can be multi-line.
+**Repeated attributes**: If the IdP sends the same attribute more than once, OpenMetadata merges the values into a single attribute. For example, Keycloak sends one `Role` attribute for each role of a user, and OpenMetadata accepts these assertions.
 
-#### Name ID Format
+#### Service Provider (SP)
 
-- **Definition**: Format of the SAML NameID element that identifies users.
-- **Default**: `urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress`
-- **Example**: `urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress`
-- **Why it matters**: Determines how users are identified in SAML assertions.
-- **Note**: Email format is most common and recommended. The OpenMetadata username is derived as the part before `@`.
+These fields identify OpenMetadata to your identity provider. Register them in your IdP's SAML application.
 
-### Service Provider (SP) Configuration
+| Field | Description | Default |
+|---|---|---|
+| **SP Entity ID** (required) | The unique identifier of OpenMetadata as a Service Provider. Change it to match the Identifier (Entity ID) configured in your IdP. It must match exactly in your IdP's trusted applications list. | Your OpenMetadata URL |
+| **Assertion Consumer Service URL** (required) | The URL where the IdP sends SAML assertions after authentication, also called the Reply URL, Callback URL, or Consumer URL. Set your public callback URL here if it differs from the OpenMetadata URL, and use the same URL in your IdP. The URL must end with `/callback` or `/api/v1/saml/acs`. | `{your-domain}/callback` |
+| **SP X.509 Certificate** | The OpenMetadata public certificate that the IdP uses to verify signed requests. It is required when **Send Signed Auth Request** is on. | Empty |
+| **SP Private Key** | The private key that OpenMetadata uses to sign SAML requests and decrypt encrypted assertions. Keep it secure. It is required when signing or encryption is on. | Empty |
 
-Read-only OpenMetadata endpoints to register in your identity provider's SAML application settings.
+#### Security Configuration
 
-#### SP Entity ID
+Control signing and encryption for SAML requests and assertions.
 
-- **Definition**: Unique identifier for OpenMetadata as a Service Provider.
-- **Example**: `https://openmetadata.company.com`
-- **Why it matters**: Your IdP uses this to identify OpenMetadata in SAML exchanges.
-- **Note**:
-  - **This field is read-only**: it is auto-populated based on your OpenMetadata deployment URL.
-  - Copy this value and paste it as the Entity ID (or Application ID) in your SAML Identity Provider configuration.
+| Field | Description | Default |
+|---|---|---|
+| **Strict Mode** | Enables strict SAML protocol checks and the signed message and assertion policies. Turn it on in production. **Want Assertion Encrypted** applies independently of strict mode. | Off |
+| **Send Signed Auth Request** | Signs the authentication requests that OpenMetadata sends to the IdP. It requires **SP Private Key**. | Off |
+| **Want Assertion Encrypted** | Rejects plaintext assertions even when **Strict Mode** is off. It requires an SP private key and a matching certificate, and you must configure token encryption at the IdP too. Providing an SP key alone doesn't require encryption. | Off |
 
-#### Assertion Consumer Service (ACS) URL
+Select **Show advanced credential settings** to display one more field.
 
-- **Definition**: URL where the IdP sends SAML assertions after authentication.
-- **Example**: `https://openmetadata.company.com/callback`
-- **Why it matters**: This is where SAML responses are posted after login.
-- **Note**:
-  - **This field is read-only**: it is auto-populated based on your OpenMetadata deployment URL.
-  - Copy this value and paste it as the ACS URL (also called Reply URL, Callback URL, or Consumer URL) in your SAML Identity Provider configuration.
+| Field | Description | Default |
+|---|---|---|
+| **Token Validity (seconds)** | The lifetime, in seconds, of the OpenMetadata JWT issued after SAML authentication. It controls how long users stay signed in. It is not the SAML assertion lifetime. | `3600` (1 hour) |
 
-#### SP X.509 Certificate
+The card ends with two more fields.
 
-- **Definition**: OpenMetadata's public certificate used by the IdP to verify signed requests.
-- **Example**: `-----BEGIN CERTIFICATE-----\nMIIC...certificate content...\n-----END CERTIFICATE-----`
-- **Why it matters**: Required if signing SAML requests sent from OpenMetadata.
-- **Note**: Required when **Send Signed Auth Request** is enabled.
+| Field | Description | Default |
+|---|---|---|
+| **Debug Mode** | Turns on detailed logging for SAML authentication. Use it only to troubleshoot, and turn it off in production for security and performance. | Off |
+| **SAML Display Name Attributes** | The SAML assertion attributes that OpenMetadata uses to build the user's display name. Enter each attribute name and press Enter. OpenMetadata uses the first attribute that returns a value. | Empty |
 
-#### SP Private Key
+### Identity Configuration
 
-- **Definition**: Private key used to sign SAML requests and decrypt encrypted assertions.
-- **Example**: `-----BEGIN PRIVATE KEY-----\nMIIE...private key content...\n-----END PRIVATE KEY-----`
-- **Why it matters**: Used to sign SAML requests and decrypt responses.
-- **Note**:
-  - Keep this secure and encrypted.
-  - Required when signing or encryption is enabled.
+Tell OpenMetadata which SAML attributes hold the user's email and display name.
 
-### Security Configuration
+| Field | Description | Example |
+|---|---|---|
+| **Email Claim** | The SAML assertion attribute that contains the user's email address. When set, OpenMetadata identifies users by this email instead of the NameID. It generates the username from the email prefix and adds a random suffix if two users share a prefix. If the attribute isn't in the assertion, OpenMetadata falls back to the NameID flow. Configure your IdP to include the attribute in the assertion. | `email` |
+| **Display Name Claim** | The SAML assertion attribute that contains the user's display name. OpenMetadata uses it only when **Email Claim** is set. If the attribute is missing, it uses the email prefix. | `displayName` |
 
-Control signature and encryption requirements for SAML assertions and messages.
+### Advanced Configuration
 
-#### Strict Mode
+Set the redirect, session, and sign-in behavior.
 
-- **Definition**: Only accept valid signed and encrypted assertions when the relevant flags are set.
-- **Default**: false
-- **Example**: true
-- **Why it matters**: Enforces signature and encryption validation for enhanced security.
-- **Note**: Recommended for production environments.
+| Field | Description | Default |
+|---|---|---|
+| **Additional Trusted Redirect URIs** | Extra redirect URIs allowed for the login flow, beyond the callback URL and the server's own callbacks. Each entry must match the requested redirect URI exactly. This includes the scheme, host, port, path, and query. | Empty |
+| **Session Expiry** | How long, in seconds, an authenticated session stays valid across all auth providers. The minimum is `3600`. If unset, OpenMetadata falls back to the legacy OIDC session expiry, then to the default. | `604800` |
+| **Max Active Sessions Per User** | The maximum number of active sessions per user. When a user exceeds the limit, OpenMetadata revokes the least recently used sessions. | `5` |
+| **Enable Auto Redirect** | Redirects users from the sign-in page straight to the SAML identity provider. Keep it off if users need to choose between SSO and other login methods. | Off |
 
-#### Send Signed Auth Request
+### Admins
 
-- **Definition**: Whether to sign authentication requests sent to the IdP.
-- **Default**: false
-- **Example**: true
-- **Why it matters**: Ensures authenticity of requests from OpenMetadata.
-- **Note**: Requires **SP Private Key** to be configured.
+Grant admin access to specific users.
 
-#### Want Messages Signed
+| Field | Description | Example |
+|---|---|---|
+| **Admin Emails** | Email addresses of users who get admin access. Matching is case-insensitive. A matching user who already exists becomes an admin. If no user exists, OpenMetadata creates an admin account with a username derived from the email. Takes precedence over **Admin Principals** if both are set. | `admin@company.com` |
 
-- **Definition**: Require entire SAML messages to be digitally signed by the IdP.
-- **Default**: false
-- **Example**: true
-- **Why it matters**: Provides additional security beyond assertion signing.
+### Domain Configuration
 
-#### Want Assertions Signed
+Restrict which email domains can sign in, and set the email domain for bots.
 
-- **Definition**: Require SAML assertions to be digitally signed by the IdP.
-- **Default**: false
-- **Example**: true
-- **Why it matters**: Ensures assertions haven't been tampered with.
-- **Note**: Highly recommended for security.
+| Field | Description | Example |
+|---|---|---|
+| **Allowed Email Domains** | Email domains allowed to sign in. Matching is case-insensitive, and users outside these domains are rejected. If empty, all domains are allowed. | `company.com` |
+| **Bot Domain** | The email domain for system-created bots, for example `ingestion-bot@{botDomain}`. | `openmetadata.org` |
 
-#### Advanced Configuration
+### Connection Configuration
 
-The following field is grouped under **Advanced Config** in the UI (collapsed by default):
+This card has one deprecated setting.
 
-##### Token Validity
+| Field | Description | Default |
+|---|---|---|
+| **Enable Secure Socket Connection** (Deprecated) | A deprecated setting that no longer has an effect. | Off |
 
-- **Definition**: Validity period in seconds for JWT tokens created from SAML responses.
-- **Default**: 3600 (1 hour)
-- **Example**: 7200
-- **Why it matters**: Controls how long users stay logged in after SAML authentication.
-- **Note**: This controls the OpenMetadata JWT token lifetime, not the SAML assertion lifetime. The value must be positive. OpenMetadata rejects a zero or negative value, and falls back to `3600` at runtime if an invalid value is ever persisted.
+### Deprecated
 
-#### Debug Mode
+These fields are deprecated. Use the replacements in the table.
 
-- **Definition**: Enable detailed logging for SAML authentication.
-- **Default**: false
-- **Example**: true
-- **Why it matters**: Helps troubleshoot SAML configuration issues.
-- **Note**: Only enable for troubleshooting. Disable in production for security and performance.
-
-#### SAML Display Name Attributes
-
-- **Definition**: SAML assertion attributes used to derive the user's display name in OpenMetadata.
-- **Example**: `displayName`, `cn`, `givenName`
-- **Why it matters**: Controls how users' names are shown in the OpenMetadata UI after SAML login.
-- **Note**: Enter each attribute name and press Enter. OpenMetadata will use the first attribute that returns a non-empty value.
-
-#### Enable Auto Redirect
-
-- **Definition**: Automatically redirects users to the SAML Identity Provider without showing the OpenMetadata login page.
-- **Default**: false
-- **Example**: true
-- **Why it matters**: Provides a seamless SSO experience: users who are already authenticated with the IdP are logged in automatically.
-- **Note**: Disable if you need users to be able to choose between SSO and other login methods.
-
-### Authorizer Configuration
-
-Control which users and domains are permitted to access OpenMetadata.
-
-#### Admin Principals
-
-- **Definition**: Users granted admin access in OpenMetadata.
-- **Example**: `["john.doe", "jane.admin"]`
-- **Why it matters**: These users will have full administrative privileges in OpenMetadata.
-- **Note**: Enter usernames only, not email addresses. For SAML with email NameID format, the username is derived as the part before `@` (for example, `john.doe@company.com` → `john.doe`).
-
-#### Principal Domain
-
-- **Definition**: Default domain for user principals.
-- **Example**: `company.com`
-- **Why it matters**: Used to construct full user identifiers when only a username is provided.
-
-#### Enforce Principal Domain
-
-- **Definition**: Restricts login to users belonging to the configured Principal Domain.
-- **Default**: false
-- **Example**: true
-- **Why it matters**: Adds an extra layer of security by limiting access to a specific domain.
-
-#### Enable Secure Socket Connection
-
-- **Definition**: Enables Secure Sockets Layer/Transport Layer Security (SSL/TLS) for all SSO communication.
-- **Default**: `false`
-- **Example**: `true`
-- **Why it matters**: Ensures encrypted communication between OpenMetadata and the IdP.
-- **Note**: Recommended in production environments.
-
-#### Allowed Domains
-
-- **Definition**: List of email domains permitted to authenticate with OpenMetadata.
-- **Example**: `["company.com", "partner.com"]`
-- **Why it matters**: Provides fine-grained control over which email domains can authenticate via SAML.
-- **Note**:
-  - Works in conjunction with **Enforce Principal Domain**.
-  - Leave empty if you only use a single domain configured in **Principal Domain**.
-
-#### Default OAuth Role
-
-- **Definition**: Default role assigned to new users when they first sign in via SSO self-signup.
-- **Example**: `DataConsumer`
-- **Why it matters**: Controls the starting permission level for new users who join through self-signup.
-- **Note**: Leave empty to create users without any role. Requires **Enable Self Signup** to be active. The role must already exist in OpenMetadata.
-
-## Summary Table
-
-| **Field** | **Example / Default** |
+| Field | Replacement |
 |---|---|
-| Provider Name | Company SAML |
-| Enable Self Signup | Enabled |
-| IdP Entity ID | `https://adfs.company.com/adfs/services/trust` |
-| IdP SSO Login URL | `https://adfs.company.com/adfs/ls/` |
-| IdP X.509 Certificate | Multiline PEM certificate |
-| Name ID Format | urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress |
-| SP Entity ID | `https://openmetadata.company.com` (read-only) |
-| ACS URL | `https://openmetadata.company.com/callback` (read-only) |
-| SP X.509 Certificate | Multiline PEM certificate |
-| SP Private Key | Multiline PEM private key |
-| Strict Mode | false |
-| Send Signed Auth Request | true |
-| Want Messages Signed | true |
-| Want Assertions Signed | true |
-| Token Validity | 3600 |
-| Debug Mode | false |
-| SAML Display Name Attributes | displayName |
-| Enable Auto Redirect | false |
-| Admin Principals | `["john.doe", "jane.admin"]` |
-| Principal Domain | company.com |
-| Enforce Principal Domain | false |
-| Enable Secure Socket Connection | true |
-| Allowed Domains | `["company.com"]` |
-| Default OAuth Role | DataConsumer |
+| **Admin Principals** | Use **Admin Emails**. Admin Principals takes usernames (for SAML with the email NameID format, the part before `@`), not full email addresses. |
+| **Principal Domain** | Use **Bot Domain** for bots and **Allowed Email Domains** for domain restrictions. |
+| **Enable Enforce Principal Domain** | Use **Allowed Email Domains**. |
+| **Allowed Domains** | Use **Allowed Email Domains**. |
+
+### Default OAuth Role
+
+The last **Advanced Configuration** card in the form has the following field.
+
+| Field | Description | Example |
+|---|---|---|
+| **Default OAuth Role** | The role assigned to new users during self sign-up. If you leave it empty, OpenMetadata creates users without any role. It applies only when **Enable Self Sign Up** is on, and the role must already exist in OpenMetadata. | `DataConsumer` |
 
 ## Troubleshooting
 
