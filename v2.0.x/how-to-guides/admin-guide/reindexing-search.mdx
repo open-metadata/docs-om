@@ -210,6 +210,27 @@ Each run also has two actions. Use **Logs** to inspect the run's output, which h
 
 <img src="/public/images/how-to-guides/admin-guide/search-index/recent-runs.png" alt="Recent Runs tab showing reindex job history" />
 
+## Troubleshooting a Failed Run
+
+If a run shows **Failed**, or shows 0 **Success** and 0 **Failed** records for every entity, the UI may not show the cause. Check the following:
+
+1. Open the **Recent Runs** tab and select **Logs** for the run.
+2. Check the OpenMetadata server logs from the time of the run. On Docker, run `docker logs openmetadata_server`. On Kubernetes, run `kubectl logs <openmetadata-pod>`.
+3. Check that the OpenMetadata server can reach Elasticsearch or OpenSearch, and that the credentials it uses can create and write indexes.
+4. Check the search cluster's shard capacity. OpenMetadata stops a run with an `Insufficient cluster capacity` error when the cluster is close to its shard limit, because it can't create the new indexes. Free up shards or raise the cluster's shard limit, then run the reindex again.
+5. If nothing in the logs explains the failure, restart the OpenMetadata server and run the reindex again. Restarting interrupts access to OpenMetadata for a short time, so restart when no one depends on it.
+
+### Read Failures with the API
+
+The details that **View Reindex Failures** shows are also available from the server API. Both calls need a bearer token. The failures call needs an admin user.
+
+- `GET /api/v1/search/reindex/failures` returns the failures from the last reindex run, with `limit` and `offset` parameters for paging.
+- `GET /api/v1/apps/name/SearchIndexingApplication/logs` returns the record of the latest run of the Search Indexing application.
+
+### Gateway Time-out When Viewing Reindex Failures
+
+If **View Reindex Failures** returns a `504 Gateway Time-out`, the proxy or ingress in front of OpenMetadata, such as nginx, is closing the request before the server responds. Increase the proxy's read timeout for the OpenMetadata server, for example `proxy_read_timeout` in nginx or `nginx.ingress.kubernetes.io/proxy-read-timeout` on a Kubernetes ingress. You can also call the failures API directly against the server, bypassing the proxy.
+
 ## Live Indexing
 
 The **Live Indexing** tab shows the status of real-time (live) indexing. Live indexing continuously syncs metadata changes to the search index as entities are created or updated, separate from the scheduled full reindex runs. The index behavior during live indexing is controlled by the [Live Index Settings](#live-index-settings) on the **Configuration** tab.
