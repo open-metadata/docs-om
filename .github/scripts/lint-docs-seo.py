@@ -7,6 +7,10 @@ Checks (each can be run alone with --check NAME; default is all):
                 under a wildcard source maps to an existing page
   moved-pages   (needs --base REF) a page removed or renamed since REF in a
                 live version must have a redirect for its old path
+  history       every page path that ever existed in git history (any version,
+                retired ones included), plus its /latest and unversioned forms,
+                must still end on a page. Catches the URLs Google already knows
+                that a retired-version wildcard sends to a page that is gone
   frontmatter   pages in the current version need a title and description,
                 and titles and descriptions must be unique per version
   duplicates    two pages in the same version must not have the same body
@@ -238,6 +242,47 @@ def check_moved(pages, redirects, base):
     return errs
 
 
+def history_routes():
+    """Every versioned page path in git history, with its /latest and unversioned forms."""
+    out = subprocess.run(
+        ["git", "log", "--all", "--no-renames", "--name-only", "--format=", "--", "v*.md", "v*.mdx"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    if out.returncode != 0:
+        raise RuntimeError(out.stderr.strip())
+    routes = set()
+    for line in out.stdout.splitlines():
+        m = re.match(r"^(v\d+\.\d+\.x(?:-SNAPSHOT)?)/.+\.mdx?$", line)
+        if not m:
+            continue
+        route = to_route(line)
+        routes.add(route)
+        tail = route[len(m.group(1)) + 1:]
+        # Pre-release pages were never served at /latest or without a version.
+        if tail and not m.group(1).endswith("-SNAPSHOT"):
+            routes.update({"/latest" + tail, tail})
+    return routes
+
+
+def check_history(pages, redirects):
+    errs = []
+    res = Resolver(redirects)
+    try:
+        routes = history_routes()
+    except RuntimeError as e:
+        return [f"git log failed: {e}"]
+    for route in sorted(routes):
+        end, st = res.follow(route)
+        if st == "none":
+            if not served(route, pages):
+                errs.append(f"old URL is a 404 (no page, no redirect): {route}")
+        elif st == "loop":
+            errs.append(f"old URL is in a redirect loop: {route}")
+        elif not served(end, pages):
+            errs.append(f"old URL redirects to a missing page: {route} -> {end}")
+    return errs
+
+
 def check_frontmatter(pages, redirects):
     errs = []
     for v in CHECKED:
@@ -336,10 +381,10 @@ def check_near_duplicates(pages, redirects, base):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--check", action="append", choices=["redirects", "moved-pages", "frontmatter", "duplicates", "near-duplicates"])
+    ap.add_argument("--check", action="append", choices=["redirects", "moved-pages", "history", "frontmatter", "duplicates", "near-duplicates"])
     ap.add_argument("--base", help="git ref to compare against for moved-pages")
     a = ap.parse_args()
-    checks = a.check or ["redirects", "moved-pages", "frontmatter", "duplicates", "near-duplicates"]
+    checks = a.check or ["redirects", "moved-pages", "history", "frontmatter", "duplicates", "near-duplicates"]
     pages, redirects = version_pages(), load_redirects()
     failed = False
     for c in checks:
@@ -359,6 +404,7 @@ def main():
         errs = {
             "redirects": lambda: check_redirects(pages, redirects),
             "moved-pages": lambda: check_moved(pages, redirects, a.base),
+            "history": lambda: check_history(pages, redirects),
             "frontmatter": lambda: check_frontmatter(pages, redirects),
             "duplicates": lambda: check_duplicates(pages, redirects),
         }[c]()
