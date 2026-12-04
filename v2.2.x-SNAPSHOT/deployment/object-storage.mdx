@@ -90,6 +90,81 @@ objectStorage:
     prefixPath: documents
 ```
 
+## Settings That OpenMetadata Does Not Use
+
+`STORAGE_PROVIDER` and `LOCAL_STORAGE_PATH` are not OpenMetadata settings. Setting them has no effect. Use only the `ASSET_UPLOADER_*` settings described on this page.
+
+## Storage Requirements
+
+Keep these requirements in mind when you choose a storage provider:
+
+- **Permanent storage needs object storage.** Use Amazon S3, an S3-compatible service such as MinIO, or Azure Blob Storage. OpenMetadata cannot save files to a local disk, and mounting a Docker volume for this purpose is not supported.
+- **`inmemory` is for testing only.** Files are lost when the server restarts.
+- **For on-premises deployments, use S3-compatible storage.** MinIO is a common choice.
+
+### MinIO With Docker Compose
+
+Add a MinIO container next to the OpenMetadata server in your `docker-compose.yml`, then point OpenMetadata at it. Replace `<minio-image>` with a MinIO server image from a registry that your organization approves. The `command` line in the example is the standard MinIO server command. Create the bucket (here, `openmetadata`) in MinIO before you upload files.
+
+```yaml
+services:
+  minio:
+    image: <minio-image>
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: <access-key>
+      MINIO_ROOT_PASSWORD: <secret-key>
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    networks:
+      - app_net
+    volumes:
+      - minio-data:/data
+
+  openmetadata-server:
+    environment:
+      ASSET_UPLOADER_ENABLE: "true"
+      ASSET_UPLOADER_PROVIDER: s3
+      ASSET_UPLOADER_S3_ENDPOINT: http://minio:9000
+      ASSET_UPLOADER_S3_BUCKET_NAME: openmetadata
+      ASSET_UPLOADER_S3_REGION: us-east-1
+      ASSET_UPLOADER_S3_ACCESS_KEY: <access-key>
+      ASSET_UPLOADER_S3_SECRET_KEY: <secret-key>
+
+volumes:
+  minio-data:
+```
+
+The volume in this example belongs to MinIO, which stores the files. It is not a storage location that OpenMetadata writes to.
+
+Keep these points in mind:
+
+- **Network.** The example assumes you start from the OpenMetadata quickstart compose file, where the server runs on the `app_net` network. The MinIO container must join the same network. Otherwise the server cannot reach `http://minio:9000`, and uploads fail with an error. If you use your own compose file, put both containers on one network.
+- **Downloads go straight to the storage server.** When someone downloads a file, OpenMetadata redirects the browser to a temporary link on `ASSET_UPLOADER_S3_ENDPOINT`. The address you set must work from your users' browsers as well as from the OpenMetadata server. The internal name `http://minio:9000` works only inside the Docker network, so downloads from a browser fail with it. Use an address that both can reach, for example a public host name that points to the MinIO port.
+
+### Helm
+
+Set the same environment variables with `extraEnvs` in your Helm values file:
+
+```yaml
+extraEnvs:
+  - name: ASSET_UPLOADER_ENABLE
+    value: "true"
+  - name: ASSET_UPLOADER_PROVIDER
+    value: s3
+  - name: ASSET_UPLOADER_S3_BUCKET_NAME
+    value: my-openmetadata-files
+  - name: ASSET_UPLOADER_S3_REGION
+    value: us-east-1
+```
+
+Add `ASSET_UPLOADER_S3_ENDPOINT`, `ASSET_UPLOADER_S3_ACCESS_KEY`, and `ASSET_UPLOADER_S3_SECRET_KEY` for S3-compatible storage. Keep the keys in a Kubernetes secret instead of the values file.
+
+### Other S3-Compatible Providers
+
+When you set `s3.endpoint`, OpenMetadata addresses the bucket in the URL path (`https://<endpoint>/<bucket>`), not as a subdomain of the endpoint. A provider that accepts only subdomain addressing (`https://<bucket>.<endpoint>`) may reject the requests, and uploads or downloads then fail. If you see this with a provider other than MinIO, check whether the provider supports path-style access. OpenMetadata has no setting to change the addressing style.
+
 ## Check That It Works
 
 1. Upload a small file in **Context Center** > **Documents**.
@@ -103,5 +178,6 @@ If the download still fails, check these items:
 - **The upload failed on the storage side.** With `s3` or `azure`, a failed write makes the upload fail with an error, and OpenMetadata removes the new file entry. Read the server log from the moment of the upload for storage errors, such as access denied.
 - **The credentials can't write or read.** Check the permissions in [Amazon S3](#amazon-s3) or [Azure Blob Storage](#azure-blob-storage).
 - **The file is too large.** Raise `objectStorage.maxFileSize`.
+- **`STORAGE_PROVIDER` or `LOCAL_STORAGE_PATH` is set.** OpenMetadata ignores these. Set the `ASSET_UPLOADER_*` settings instead.
 
 For more information about Documents, see [Documents and Archive](/v2.2.x-SNAPSHOT/how-to-guides/context-center/documents).
