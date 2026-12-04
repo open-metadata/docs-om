@@ -175,6 +175,99 @@ Healthcheck API provides an API endpoint to check the OpenMetadata server health
 use this API to monitor the health of your OpenMetadata instance. Please tune the above configuration according to your
 production needs.
 
+## Cache (Redis)
+
+The cache reduces database load by keeping entities, relationships, and tag usage in Redis. It is off by default.
+
+```yaml
+cache:
+  provider: ${CACHE_PROVIDER:-none}
+  entityTtlSeconds: ${CACHE_ENTITY_TTL:-172800}
+  relationshipTtlSeconds: ${CACHE_RELATIONSHIP_TTL:-172800}
+  tagTtlSeconds: ${CACHE_TAG_TTL:-172800}
+  redis:
+    url: ${CACHE_REDIS_URL:-redis://localhost:6379}
+    authType: ${CACHE_REDIS_AUTH_TYPE:-NONE}
+    database: ${CACHE_REDIS_DATABASE:-0}
+    useSSL: ${CACHE_REDIS_USE_SSL:-false}
+    keyspace: ${CACHE_REDIS_KEYSPACE:-"om:prod"}
+```
+
+| Setting | Description |
+|---------|-------------|
+| `provider` | `none` (default) turns the cache off. `redis` turns it on. |
+| `entityTtlSeconds`, `relationshipTtlSeconds`, `tagTtlSeconds` | How long cached entries are kept, in seconds. The default is 172800 (48 hours). |
+| `redis.url` | Connection URL of the Redis endpoint, for example `redis://localhost:6379`. |
+| `redis.authType` | How the server signs in to Redis. The default is `NONE`. |
+| `redis.database` | Redis database index. |
+| `redis.useSSL` | Set to `true` to connect over TLS. |
+| `redis.keyspace` | Prefix added to every key. Use a different prefix for each deployment that shares a Redis endpoint. |
+
+### Redis Deployment Modes
+
+The Redis endpoint can be a standalone instance, a primary/replica setup, or a Redis Cluster.
+
+### Size Redis and Set an Eviction Policy
+
+Redis keeps every cached entry in memory. If you don't limit its memory, Redis can fill all of it while ingestion runs and stay full. A Redis instance that stays at 100% memory usually runs with `maxmemory-policy noeviction`, which is the Redis default. With this policy, Redis never removes keys to make room.
+
+Set both of these Redis settings:
+
+- **`maxmemory`**: About 75% to 80% of the instance RAM, which leaves room for Redis overhead.
+- **`maxmemory-policy`**: `allkeys-lfu`, or `volatile-lfu` if you only want Redis to remove keys that have a TTL. LFU removes the keys used least often. It removes the one-time writes from an ingestion run before frequently used UI data and sessions.
+
+For example, on an instance with 80 GB of RAM, add this to `redis.conf`:
+
+```
+maxmemory 60gb
+maxmemory-policy allkeys-lfu
+```
+
+To change the settings on a running instance, use `redis-cli`:
+
+```bash
+redis-cli CONFIG SET maxmemory 60gb
+redis-cli CONFIG SET maxmemory-policy allkeys-lfu
+```
+
+On a managed Redis service, set the same values in the service's parameter group or settings.
+
+### Lower the Cache TTL
+
+Cached entries stay for 48 hours by default. Even a TTL of 4 hours keeps the entries of a whole ingestion run in memory. Set `CACHE_ENTITY_TTL` to between 300 and 900 seconds (5 to 15 minutes). A shorter TTL means more reads reach the database.
+
+### Limit the Cache Warmup Application
+
+The Cache Warmup application loads entities into Redis ahead of time. On a large catalog it can use a lot of memory. If it is installed, go to **Settings** > **Applications** and open **CacheWarmupApplication**. Then do one or more of these:
+
+- Disable the application.
+- Narrow **Entities** to small, frequently read types: `databaseService`, `database`, `databaseSchema`, `classification`, `tag`, `glossary`, and `glossaryTerm`. Leave out large types such as `table` and `testCase`.
+- Turn off **Warm Read Bundles** (`warmBundles`).
+
+### Check What Uses Redis Memory
+
+To see which keys use the most memory, run these `redis-cli` commands:
+
+```bash
+redis-cli --memkeys
+redis-cli --bigkeys
+```
+
+An admin can also count the cached keys that match a pattern with the OpenMetadata API. The pattern needs at least six literal characters before the first wildcard. Replace `om:prod` with your `CACHE_REDIS_KEYSPACE` value if you changed it. The following example counts the cached table entities:
+
+```
+GET /api/v1/system/cache/keys?pattern=om:prod:e:table:*
+```
+
+### Troubleshoot Redis Memory at 100%
+
+If Redis memory reaches 100% during ingestion and stays there, do these steps in order:
+
+1. Check the eviction policy with `redis-cli CONFIG GET maxmemory-policy`. If it returns `noeviction`, [set `maxmemory` and an LFU policy](#size-redis-and-set-an-eviction-policy).
+2. [Lower the cache TTL](#lower-the-cache-ttl).
+3. [Limit the Cache Warmup application](#limit-the-cache-warmup-application).
+4. [Check what uses Redis memory](#check-what-uses-redis-memory) to find the keys that grow the most.
+
 ## Security
 
 To secure your OpenMetadata installation, see [Security](/v2.2.x-SNAPSHOT/deployment/security) and [Authentication and SSO](/v2.2.x-SNAPSHOT/deployment/security/authentication).

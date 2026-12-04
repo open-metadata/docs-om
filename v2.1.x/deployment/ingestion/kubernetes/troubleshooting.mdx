@@ -139,6 +139,55 @@ Common issues:
 - `startingDeadlineSeconds` too short
 - Concurrency policy blocking execution
 
+### Agent Logs Missing for Older Runs
+
+If the logs of an older agent run no longer open in the UI, the pod that ran it has been deleted. By default, OpenMetadata reads agent logs from the pod of each run. Kubernetes deletes a finished job and its pod after `ttlSecondsAfterFinished`. The server takes this value from the `K8S_TTL_SECONDS_AFTER_FINISHED` variable and uses 604800 seconds (7 days) when you don't set it. A `ttlSecondsAfterFinished` value in your Helm values takes precedence. The examples in this guide set it to 86400 (24 hours).
+
+To keep the logs longer, use one of these fixes:
+
+- **Raise the TTL**: Set `ttlSecondsAfterFinished` to a longer time in your Helm values, and then run `helm upgrade`. Finished jobs and pods stay in your cluster until the TTL ends.
+
+  ```yaml
+  openmetadata:
+    config:
+      pipelineServiceClientConfig:
+        k8s:
+          ttlSecondsAfterFinished: 1209600  # 14 days
+  ```
+
+- **Store the logs in S3**: The server writes the logs to a bucket, so they stay available after the pod is deleted. For more information, see [Storing Pipeline Logs in S3](/v2.1.x/deployment/ingestion/kubernetes#storing-pipeline-logs-in-s3).
+
+### Test Connection Fails with Missing yaml Module
+
+If you create or test a service connection and it fails with `ModuleNotFoundError: No module named 'yaml'`, with a traceback that points to `import yaml` in `run_automation.py`, the problem isn't connectivity. The test connection pod fails before it reaches your database.
+
+PyYAML is a dependency of `openmetadata-ingestion`, so a correctly built ingestion image always includes it. This error means the pod runs an ingestion image that is wrong or was rebuilt incorrectly.
+
+To fix it:
+
+1. Check the image the failed pod uses. The `Image` line shows the image and tag:
+
+   ```bash
+   kubectl describe pod <failed-pod> -n <namespace>
+   ```
+
+2. Set `ingestionImage` to `docker.getcollate.io/openmetadata/ingestion-base`, pinned to the exact version of your server and not `:latest`. For example:
+
+   ```yaml
+   openmetadata:
+     config:
+       pipelineServiceClientConfig:
+         k8s:
+           ingestionImage: "docker.getcollate.io/openmetadata/ingestion-base:<server-version>"
+   ```
+
+3. If you use a custom or mirrored image, rebuild it against Python 3.12. Ingestion images have used Python 3.12 since OpenMetadata 1.13.4.
+4. Redeploy OpenMetadata:
+
+   ```bash
+   helm upgrade openmetadata open-metadata/openmetadata -f values.yaml -n openmetadata
+   ```
+
 ## Migrating from Airflow
 
 If you're migrating from Airflow to the Kubernetes orchestrator:
