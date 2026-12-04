@@ -322,6 +322,33 @@ After you enable Semantic Search, OpenMetadata generates embeddings and keeps th
 
 Reindexing uses a fingerprint of each entity's text. If the text hasn't changed since the last embedding, OpenMetadata doesn't compute the embedding again. This avoids unnecessary calls to the embedding provider and keeps reindexing efficient for large catalogs.
 
+## Use Semantic Search with Multilingual Content
+
+If your metadata or your users' searches are not in English, choose an embedding model that supports your languages. A model trained mostly on English can match words across languages poorly, so searches in other languages return weaker results.
+
+### Choose a Model
+
+- **AWS Bedrock**: Use a multilingual model, such as a Cohere multilingual embedding model. Amazon Titan Text Embeddings V2 also supports many languages. Check the model's page in AWS for the languages it covers.
+- **OpenAI and Google**: The default models, `text-embedding-3-small` and `gemini-embedding-001`, support many languages. Check the provider's documentation for the languages that matter to you.
+- **DJL**: The default model, `all-MiniLM-L6-v2`, is an English model. Set `DJL_EMBEDDING_MODEL` to a multilingual HuggingFace sentence-transformers model, and check the DJL model zoo for the exact model ID.
+
+### Change the Model
+
+To switch to another model:
+
+1. Set the model ID for your provider, such as `AWS_BEDROCK_EMBED_MODEL_ID`, `OPENAI_EMBEDDING_MODEL_ID`, `GOOGLE_EMBEDDING_MODEL_ID`, or `DJL_EMBEDDING_MODEL`.
+2. For Bedrock, OpenAI, and Google, set the dimension variable for that provider to the dimension of the new model. Some Bedrock models have a fixed dimension. See the table in [Step 3](#step-3-configure-the-provider). DJL detects the dimension on its own.
+3. Restart the server.
+4. Run a [Reindex](#step-6-generate-embeddings-for-existing-entities). Embeddings from the old model don't work with the new one, so searches return poor results until the Reindex finishes.
+
+### Plan for Reindex Time and Resources
+
+A new model means the Reindex has to create embeddings for your whole catalog again. How long it takes and what it costs depends on the model:
+
+- **External providers**: Each entity makes calls to the provider. A large catalog means many calls, which adds cost and can hit the provider's rate limits. Lower `MAX_CONCURRENT_EMBEDDING_REQUESTS` if you get rate limit errors.
+- **DJL**: The OpenMetadata server runs the model, so a larger model needs more CPU and memory and slows the Reindex. Test the model on a non-production server first.
+- **Dimension**: A higher dimension stores more data per entity in the search backend.
+
 ## How Semantic Search Works
 
 Semantic Search converts each entity's metadata into a vector and compares it with the vector of your search text. It works in three stages.
@@ -333,7 +360,7 @@ Semantic Search converts each entity's metadata into a vector and compares it wi
   </Step>
   <Step title="Embedding Generation and Vector Indexing">
     The text is sent to the configured embedding provider to generate a numerical vector (embedding), which is stored
-    in a dedicated `dataAssetEmbeddings` index (`<clusterAlias>_dataAssetEmbeddings` if you've set a cluster alias) using the HNSW algorithm with cosine similarity. At query time,
+    in a dedicated `data_asset_embeddings_chunks` index (`<clusterAlias>_data_asset_embeddings_chunks` if you've set a cluster alias) using the HNSW algorithm with cosine similarity. The `dataAssetEmbeddings` alias points to it. At query time,
     the search text is also embedded and a KNN (K-Nearest Neighbor) similarity search finds the most relevant results.
   </Step>
   <Step title="Automatic Lifecycle Management">
@@ -407,8 +434,23 @@ If searches return nothing, check the following:
 
 - Verify that `SEMANTIC_SEARCH_ENABLED` is set to `true` and the server has been restarted.
 - Confirm your search backend (OpenSearch or Elasticsearch) is reachable and correctly configured.
-- Check that the `dataAssetEmbeddings` index (or `<clusterAlias>_dataAssetEmbeddings` if you've set a cluster alias) exists in your search backend.
+- Check that the embeddings index exists. See [Check the Embeddings Index](#check-the-embeddings-index).
 - Run a Reindex to generate embeddings for existing entities.
+
+### Check the Embeddings Index
+
+Semantic Search stores embeddings in the `data_asset_embeddings_chunks` index. If you've set a cluster alias, the name starts with it, in lowercase, as `<clusterAlias>_data_asset_embeddings_chunks`. Run these requests against your search backend:
+
+```
+GET _cat/indices/*embeddings_chunks?v
+GET data_asset_embeddings_chunks/_count
+```
+
+Use the full index name in the second request if you set a cluster alias. Then check the result:
+
+- **No index is listed**: Semantic Search isn't enabled, the server wasn't restarted, or no Reindex has run since you enabled it. Check `SEMANTIC_SEARCH_ENABLED`, restart the server, and run a Reindex.
+- **The count is `0`**: The index exists but holds no embeddings. Run a Reindex, and check the server logs for embedding provider errors.
+- **The count is lower than you expect**: The Reindex might have stopped early or some entities failed. Run it again and check the server logs.
 
 ### Embedding Generation Fails
 
