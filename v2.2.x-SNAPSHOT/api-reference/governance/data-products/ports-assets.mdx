@@ -10,7 +10,7 @@ canonical: "https://docs.open-metadata.org/v2.1.x/api-reference/governance/data-
 
 Manage the input ports, output ports, and associated assets of a data product. These endpoints allow you to add or remove data assets from a data product without replacing the entire entity.
 
-An asset can be either an input port or an output port of a Data Product, not both. Ports must reference a data asset. Column-level entities such as `tableColumn` aren't supported. For a port request, OpenMetadata returns `400` if every entry fails validation. If some entries succeed, it returns `200` and lists the failures and their reasons in `failedRequest`.
+An asset can be either an input port or an output port of a data product, not both. Ports must reference a data asset. Column-level entities such as `tableColumn` aren't supported. For a port request, OpenMetadata returns `400` if every entry fails validation. If some entries succeed, it returns `200` and lists the failures and their reasons in `failedRequest`.
 
 ## Add Assets
 
@@ -36,18 +36,42 @@ Use `PUT /v1/dataProducts/{fqn}/assets/add` to add assets to a data product.
 
 ### Additions That Require Approval
 
-When [asset owner approval](/v2.2.x-SNAPSHOT/how-to-guides/admin-guide/data-asset-rules#require-asset-owner-approval) is enabled, OpenMetadata holds eligible additions as change requests. A held asset doesn't appear in the Data Product until approval is applied.
+When [Require Asset Owner Approval](/v2.2.x-SNAPSHOT/how-to-guides/admin-guide/data-asset-rules#require-asset-owner-approval) is enabled, OpenMetadata holds eligible additions as change requests. A held asset doesn't appear in the data product until approval is applied.
 
 - `202 Accepted`: At least one addition is waiting for approval, and none was applied immediately.
 - `200 OK`: Read the response for each requested asset. If some additions were held and others applied immediately, the batch still returns `200 OK`.
 
 The response includes the held count in `numberOfRowsPendingApproval` and the `X-OpenMetadata-Pending-Change-Count` header when any additions are held. `numberOfRowsPassed` includes held additions, so it isn't a count of published memberships. Read `successRequest` for the held item's change request message and `failedRequest` for failures.
 
+The following `202 Accepted` example is for `PUT /v1/dataProducts/{fqn}/assets/add` when the only requested addition is held for review:
+
+```json 202 Accepted
+{
+  "dryRun": false,
+  "status": "success",
+  "numberOfRowsProcessed": 1,
+  "numberOfRowsPassed": 1,
+  "numberOfRowsFailed": 0,
+  "numberOfRowsPendingApproval": 1,
+  "successRequest": [
+    {
+      "request": {
+        "id": "5b3d9f0e-1c7a-4d2e-9a61-3f8e2b7c4d10",
+        "type": "table"
+      },
+      "status": 200,
+      "message": "Pending approval: change request e29f9cdd-95e3-45a0-a2a8-54d8afc2c01a"
+    }
+  ],
+  "failedRequest": []
+}
+```
+
 For more information, see [Request and Track Membership Approval](/v2.2.x-SNAPSHOT/how-to-guides/data-marketplace/data-products#request-and-track-membership-approval).
 
 ## Remove Assets
 
-Use `PUT /v1/dataProducts/{fqn}/assets/remove` to remove assets from a data product.
+Use `PUT /v1/dataProducts/{fqn}/assets/remove` to remove assets from a data product. The built-in asset-owner approval rule applies only to new additions. Custom workflows can still require approval for removals.
 
 <ParamField path="fqn" type="string" required>
   Fully qualified name of the data product, such as `CustomerInsights`.
@@ -176,22 +200,20 @@ curl -X PUT "{base_url}/api/v1/dataProducts/CustomerInsights/assets/remove" \
 </RequestExample>
 
 <ResponseExample>
-```json 202 Accepted
+```json 200 OK
 {
   "dryRun": false,
   "status": "success",
   "numberOfRowsProcessed": 1,
   "numberOfRowsPassed": 1,
   "numberOfRowsFailed": 0,
-  "numberOfRowsPendingApproval": 1,
+  "numberOfRowsPendingApproval": 0,
   "successRequest": [
     {
       "request": {
         "id": "5b3d9f0e-1c7a-4d2e-9a61-3f8e2b7c4d10",
         "type": "table"
-      },
-      "status": 200,
-      "message": "Pending approval: change request e29f9cdd-95e3-45a0-a2a8-54d8afc2c01a"
+      }
     }
   ],
   "failedRequest": []
@@ -203,7 +225,7 @@ curl -X PUT "{base_url}/api/v1/dataProducts/CustomerInsights/assets/remove" \
 
 ## Returns
 
-These bulk endpoints return a `BulkOperationResult` with row counts and a result for each requested asset. To read the resulting membership, use `GET /v1/dataProducts/{id}/assets` with the Data Product UUID.
+These bulk endpoints return a `BulkOperationResult` with row counts and a result for each requested asset. To read the resulting membership, use `GET /v1/dataProducts/{id}/assets` with the data product UUID.
 
 ---
 
