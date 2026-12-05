@@ -19,6 +19,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -28,7 +29,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-UA = "docs-om-health-report/1.0 (+https://github.com/open-metadata/docs-om)"
+UA = "docs-health-report/1.0"
 
 
 class NoFollow(urllib.request.HTTPRedirectHandler):
@@ -67,8 +68,20 @@ class Head(HTMLParser):
             self.title += data
 
 
-def request(url, method="GET", follow=False, timeout=30):
-    """Return (status, headers, body). Does not raise on HTTP errors."""
+def request(url, method="GET", follow=False, timeout=30, attempts=3):
+    """Return (status, headers, body). Does not raise on HTTP errors.
+
+    A network error or timeout (status 0) is retried, so one slow handshake does not
+    show up in the report as a broken page.
+    """
+    for i in range(attempts):
+        result = _request_once(url, method, follow, timeout)
+        if result[0] != 0 or i == attempts - 1:
+            return result
+        time.sleep(2 * (i + 1))
+
+
+def _request_once(url, method, follow, timeout):
     opener = urllib.request.build_opener() if follow else urllib.request.build_opener(NoFollow)
     req = urllib.request.Request(url, method=method, headers={"User-Agent": UA})
     try:
@@ -115,30 +128,62 @@ def audit_page(url):
     return row
 
 
-def history_routes():
+VERSION_DIR = re.compile(r"^v\d+\.\d+\.x(?:-SNAPSHOT)?$")
+VERSION_ROUTE = re.compile(r"^/(v\d+\.\d+\.x(?:-SNAPSHOT)?)(/.*)?$")
+
+
+def live_versions():
+    """Version folders in the working tree. Empty for a repo without versioned docs."""
+    return sorted(d.name for d in ROOT.iterdir() if d.is_dir() and VERSION_DIR.match(d.name))
+
+
+def history_routes(versions):
+    """Every page path that ever existed in git history.
+
+    Versioned repo: only pages from version folders that still exist, so history of
+    long-deleted versions (they redirect as a whole) does not drown real findings.
+    Unversioned repo: every page path outside the asset and snippet folders.
+    """
     out = subprocess.run(
-        ["git", "log", "--all", "--no-renames", "--name-only", "--format=", "--", "v*"],
+        ["git", "log", "--all", "--no-renames", "--name-only", "--format=", "--", "*.mdx", "*.md"],
         cwd=ROOT, capture_output=True, text=True,
     ).stdout
+    skip = ("snippets/", "public/", "images/", "node_modules/", "tools/", "shared/", "docs-om/", "mintlify-docs/", ".")
     routes = set()
     for line in out.splitlines():
-        if re.match(r"^v\d+\.\d+\.x(-SNAPSHOT)?/.*\.mdx?$", line):
-            r = "/" + re.sub(r"\.mdx?$", "", line)
-            routes.add(r[:-6] if r.endswith("/index") else r)
+        if not re.search(r"\.mdx?$", line):
+            continue
+        if versions:
+            if line.split("/")[0] not in versions:
+                continue
+        elif line.startswith(skip) or ("/" not in line and line.split(".")[0].isupper()):
+            continue
+        r = "/" + re.sub(r"\.mdx?$", "", line)
+        r = r[:-6] if r.endswith("/index") else r
+        if r not in ("", "/index"):
+            routes.add(r)
     return routes
 
 
-def variants(route, current):
+def variants(route, has_latest):
+    """The route itself, plus its /latest and unversioned forms when the site has /latest."""
     yield route
-    m = re.match(r"^/v\d+\.\d+\.x(?:-SNAPSHOT)?(/.*)?$", route)
-    if m and m.group(1):
-        yield "/latest" + m.group(1)
-        yield m.group(1)
+    m = VERSION_ROUTE.match(route)
+    # Pages that only exist in a pre-release folder have no /latest form yet.
+    if has_latest and m and m.group(2) and "SNAPSHOT" not in m.group(1):
+        yield "/latest" + m.group(2)
+        yield m.group(2)
+
+
+def version_of(url):
+    m = re.search(r"/(v\d+\.\d+\.x(?:-SNAPSHOT)?)(?:/|$)", url)
+    return m.group(1) if m else ""
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base", default="https://docs.open-metadata.org")
+    ap.add_argument("--base", default=os.environ.get("DOCS_BASE_URL", "https://docs.open-metadata.org"),
+                    help="site root (env DOCS_BASE_URL); docs-collate uses https://docs.getcollate.io")
     ap.add_argument("--out", default="docs-health-report.md")
     ap.add_argument("--limit", type=int, default=0, help="only check the first N URLs of each list")
     ap.add_argument("--workers", type=int, default=8)
@@ -149,9 +194,11 @@ def main():
     ap.add_argument("--fail-on-problems", action="store_true")
     a = ap.parse_args()
     base = a.base.rstrip("/")
-    # release.config.json is gitignored (not in CI); read the current version from docs.json.
+    # Versioned sites (docs-om) redirect /latest to the current version; unversioned
+    # ones (docs-collate) have neither, and the version-specific checks are skipped.
     docs = json.loads((ROOT / "docs.json").read_text())
-    current = next(r["destination"].split("/")[1] for r in docs["redirects"] if r["source"] == "/latest/:slug*")
+    versions = live_versions()
+    has_latest = any(r["source"] == "/latest/:slug*" for r in docs.get("redirects", []))
 
     urls = sitemap_urls(base)
     if a.limit:
@@ -180,15 +227,20 @@ def main():
             descs[r["description"]].append(u)
     for kind, d in (("title", titles), ("description", descs)):
         for text, us in d.items():
-            if len(us) > 1:
+            # The same page in two versions legitimately shares its title and description.
+            by_version = defaultdict(list)
+            for u in us:
+                by_version[version_of(u)].append(u)
+            us = next((v for v in by_version.values() if len(v) > 1), [])
+            if us:
                 problems[f"Duplicate {kind}"].append(f"{text[:80]!r}: " + ", ".join(us[:4]))
 
     replayed = 0
     if not a.skip_history:
-        routes = sorted(history_routes())
+        routes = sorted(history_routes(versions))
         if a.limit:
             routes = routes[: a.limit]
-        paths = sorted({v for r in routes for v in variants(r, current)})
+        paths = sorted({v for r in routes for v in variants(r, has_latest)})
         replayed = len(paths)
         with ThreadPoolExecutor(a.workers) as ex:
             results = list(ex.map(lambda p: (p, *final_status(base + p)), paths))

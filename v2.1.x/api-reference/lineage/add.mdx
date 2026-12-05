@@ -224,6 +224,42 @@ HTTP/1.1 200 OK
 
 Returns `200 OK` with no response body after the edge is saved. To retrieve the resulting graph, use [Get Lineage](/v2.1.x/api-reference/lineage/get).
 
+## Column-Level Lineage
+
+To add column-level lineage, put the column pairs in `lineageDetails.columnsLineage`. Send them in the same `PUT /v1/lineage` request as the table edge:
+
+```json
+{
+  "edge": {
+    "fromEntity": {"id": "<source-table-uuid>", "type": "table"},
+    "toEntity": {"id": "<target-table-uuid>", "type": "table"},
+    "lineageDetails": {
+      "columnsLineage": [
+        {
+          "fromColumns": ["service.database.schema.source_table.customer_id"],
+          "toColumn": "service.database.schema.target_table.cust_id"
+        }
+      ]
+    }
+  }
+}
+```
+
+Each column name is the column's fully qualified name. It is the table's fully qualified name, a dot, and the column name.
+
+<Warning>
+- **Column names must match exactly.** Each name must match a real column of the source or target table, including upper and lower case. OpenMetadata drops any pair that does not match, and it returns no error. The table-level edge is still saved, so the call looks successful but the lineage has no column data. To check, call [Get Lineage](/v2.1.x/api-reference/lineage/get) and look for `columnsLineage` in the edge.
+- **`PUT` replaces the edge details.** When an edge already exists between the two tables, the request replaces its existing `lineageDetails`. To keep the column pairs and the SQL query that the edge already has, send them again in the request.
+</Warning>
+
+<Note>
+OpenMetadata does not create column-level lineage from glossary terms. To link columns, pair them yourself as shown above.
+</Note>
+
+### Python SDK
+
+The `Lineage.add_lineage()` method of the Python SDK (`metadata.sdk.api.lineage`) sends only the two table references and an optional description. It does not send any column data. To add column-level lineage from Python, build an `AddLineageRequest` with `ColumnLineage` entries, as in the Python example above, and send it with `metadata.add_lineage()`.
+
 ## Error Handling
 
 | Code | Error Type | Description |
