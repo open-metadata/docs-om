@@ -1,23 +1,26 @@
 ---
 title: Data Asset Rules
-description: Enable or disable the instance-wide validation rules that data assets must satisfy, including built-in domain, data product, and ownership rules.
+description: Configure instance-wide rules for data assets, including domain and ownership validation and optional approval for new Data Product memberships.
 sidebarTitle: Data Asset Rules
 canonical: "https://docs.open-metadata.org/v2.1.x/how-to-guides/admin-guide/data-asset-rules"
 ---
 
 # Data Asset Rules
 
-Data Asset Rules let you enforce metadata validations at the instance level. Each rule is a condition an asset must satisfy, such as belonging to only one domain, or having an owner assigned. If an asset doesn't satisfy an enabled rule, users can't save further changes to it until the violation is fixed.
+Data Asset Rules apply across an OpenMetadata instance. Use validation rules to check conditions such as domain membership or ownership. You can also require the asset owner's approval before adding the asset to a Data Product.
 
 ## How to Access
 
-To access and configure these rules, navigate to **Settings** > **Platform Settings** > **Data Asset Rules**.
+To access and configure these rules, choose the path for your interface:
+
+- **AI mode**: Click the **Profile** icon and navigate to **Settings** > **Platform Settings** > **Data Asset Rules**.
+- **Classic mode**: Go to **Settings** > **Preferences** > **Data Asset Rules**.
 
 <img src="/public/images/how-to-guides/admin-guide/data-asset-rules-panel.png" alt="Data Asset Rules panel" />
 
 ## How Enforcement Works
 
-Data Asset Rules are enforced as follows:
+OpenMetadata enforces the validation rules as follows:
 
 - OpenMetadata evaluates rules whenever a user creates or updates an asset, including through bulk comma-separated values (CSV) import.
 - An enabled rule blocks the creation of any new asset that violates it, until the violation is resolved.
@@ -26,15 +29,37 @@ Data Asset Rules are enforced as follows:
 
 ## Default Rules
 
-OpenMetadata includes five system-defined rules. Each has its own **Enabled** toggle, so each rule can be turned on or off independently:
+OpenMetadata includes six system-defined rules. Each has its own **Enabled** toggle, so each rule can be turned on or off independently:
 
 - **Multiple Users or Single Team Ownership** (enabled by default): An asset's owner must be either one or more individual users, or a single team. It can't be a mix of both, or more than one team. Disable this if your organization needs more flexible ownership assignments.
 - **Multiple Domains are not allowed** (enabled by default): Most asset types can only be assigned to a single domain at a time. Users, Teams, and Queries are exempt from this rule and can belong to multiple domains. Disable this if your organization needs assets to span more than one domain. This rule does not replace the domain permission check: a user still needs rights on each domain they add. When the rule is on, adding an asset from a domain's Assets tab moves the asset into that domain and replaces its domains. When the rule is off, OpenMetadata adds the domain next to the asset's existing domains.
 - **Multiple Data Products are not allowed** (disabled by default): An asset can only be linked to one Data Product at a time. Enable this to keep Data Product membership exclusive rather than letting an asset belong to several Data Products at once.
+- **Require asset-owner approval for new data product memberships** (disabled by default): New asset additions require the asset owner's consent. For setup and rollout details, see [Require Asset Owner Approval](#require-asset-owner-approval).
 - **Tables can only have a single Glossary Term** (disabled by default): A table can only have one Glossary Term associated with it. Enable this to enforce a single business term per table rather than allowing several to be attached.
 - **Data Product Domain Validation** (enabled by default): Any Data Product assigned to an asset must belong to the same domain(s) as the asset itself. This keeps Data Product membership aligned with domain ownership, so, for example, a table owned by the Finance domain can't be added to a Data Product that belongs to Marketing. Queries are exempt from this rule.
 
 <img src="/public/images/how-to-guides/admin-guide/data-asset-rules-options.png" alt="Data Asset Rules options" />
+
+## Require Asset Owner Approval
+
+Turn on this rule when an asset owner must agree before the asset joins a Data Product. The rule applies to new additions submitted through the UI or API. It doesn't review existing memberships or require approval for removals.
+
+When an authorized human owner adds their own asset directly, the addition itself counts as consent. This includes eligible members of an owning team. Additions by other users, bots, and workflows still require review. A bot acting on behalf of an owner doesn't supply that owner's consent.
+
+1. Make sure each asset has an eligible owner. A current owner or an eligible member of an owning team can review. The reviewer can't be the requester or a bot.
+2. On the **Data Asset Rules** page, turn on **Require asset-owner approval for new data product memberships** in the **Enabled** column.
+
+When an addition needs review and nobody is eligible to decide, OpenMetadata refuses the addition. Assign an eligible owner, then submit the addition again. Administrators can't override the built-in review. An administrator who is an eligible asset owner can decide as an owner.
+
+If both the built-in rule and a custom governance workflow in **Enforce** mode require review for the same addition, OpenMetadata refuses the addition rather than choosing a workflow. A direct owner addition skips only the built-in review; custom approval still applies. Adjust which assets or changes the custom workflow covers before trying again.
+
+Turning off the rule stops it from holding new additions. It doesn't approve or cancel requests already waiting for review.
+
+<Note>
+The rule doesn't change who can submit a membership request or who can access the underlying data. Existing permission and validation rules still apply.
+</Note>
+
+For more information, see [Request and Track Membership Approval](/v2.2.x-SNAPSHOT/how-to-guides/data-marketplace/data-products#request-and-track-membership-approval).
 
 ## Related
 
