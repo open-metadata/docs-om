@@ -57,6 +57,7 @@ mkdir -p "$OUT/raw" "$OUT/diffs"
 # of the trimmed views but stay in the full diffs.
 NOISE_PATH='^(skills|\.claude|\.cursor)/|(^|/)(CLAUDE|AGENTS)\.md$|(^|/)(tests?|e2e|playwright|cypress|__tests__|__mocks__|fixtures?)/|\.(test|spec)\.[jt]sx?$|_test\.(py|go)$|(^|/)test_[^/]+\.py$|(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|uv\.lock)$|\.lock$|\.snap$|\.(svg|png|jpe?g|gif|webp|ico|less|s?css)$|^\.github/|/locale/languages/(?!en-us)'
 # Titles that are never user-facing (conventional-commit noise, test churn).
+SECURITY_RE=$(cat "$(dirname "$0")/../../.ai/release-watchers/security-pattern.txt")
 NOISE_TITLE='^(test|tests|ci|chore|build|style|refactor|docs|perf)(\([^)]*\))?!?:|^revert|playwright|flaky|dark (theme|mode)|co-author'
 
 repo_name() { echo "${1#*/}"; }
@@ -83,51 +84,37 @@ src_to() {
   rm -f "$out.tmp"; return 1
 }
 
-# Exhaustive PR listing in small date windows. One `gh pr list` over the
-# whole lookback pages 100 PRs at a time and restarts from page 1 whenever
-# any page 504s, so each window is its own call with its own retries.
-# `gh pr list` stops at --limit and GitHub search never returns more than
-# 1,000 results, so a full page is treated as cut off: the window is split
-# in half until every part fits, and the step fails if a single day still
-# does not. Callers set (via `local`, read here by dynamic scope):
-# LIST_STATE, LIST_QUAL (search qualifier: merged|created), LIST_JSON.
+# PR listing without GitHub search. `gh pr list --search` returns nothing for
+# a repo outside this one when run with the Actions token (confirmed: 0
+# results for a window that has hundreds of PRs, while a plain list and the
+# REST API work), so every scheduled run used to scan 0 PRs. Instead: list
+# number + date only (light, no search), keep the PRs on or after FROM, then
+# fetch each one's full fields with `gh pr view`. Callers set (via `local`,
+# read here by dynamic scope): LIST_STATE, LIST_QUAL (merged|created),
+# LIST_JSON. The window is a date, so the `step` argument is unused.
 list_windowed() {
   local repo="$1" base="$2" from="$3" step="$4" out="$5"
-  local today cur end
-  today=$(date -u +%Y-%m-%d)
-  rm -f "$out".part-*
-  cur="$from"
-  while [ "$cur" = "$today" ] || [[ "$cur" < "$today" ]]; do
-    end=$(date -u -d "$cur +$((step - 1)) days" +%Y-%m-%d)
-    [[ "$end" > "$today" ]] && end="$today"
-    split_range "$repo" "$base" "$cur" "$end" "$out"
-    cur=$(date -u -d "$end +1 day" +%Y-%m-%d)
-  done
-  if ls "$out".part-* > /dev/null 2>&1; then
-    jq -s 'add | unique_by(.number)' "$out".part-* > "$out"
+  local key=createdAt; [ "$LIST_QUAL" = "merged" ] && key=mergedAt
+  local light="$out.light" n k=0
+  src_to "$light" pr list --repo "$repo" --state "$LIST_STATE" --base "$base" --json "number,$key" --limit 1000
+  if [ "$(jq length "$light")" -ge 1000 ] \
+     && [[ "$(jq -r --arg k "$key" '[.[][$k] // empty] | min | .[0:10]' "$light")" > "$from" ]]; then
+    echo "::error::$repo: 1000 PRs listed and the oldest is still newer than $from; the window is cut off." >&2
+    exit 1
+  fi
+  rm -f "$out".pr-*
+  while read -r n; do
+    [ -n "$n" ] || continue
+    ( src_to "$out.pr-$n" pr view "$n" --repo "$repo" --json "$LIST_JSON" ) &
+    k=$((k + 1)); [ $((k % 8)) -eq 0 ] && wait
+  done < <(jq -r --arg k "$key" --arg f "$from" '.[] | select(((.[$k] // "")[0:10]) >= $f) | .number' "$light")
+  wait
+  if ls "$out".pr-* > /dev/null 2>&1; then
+    jq -s 'unique_by(.number)' "$out".pr-* > "$out"
   else
     echo '[]' > "$out"
   fi
-  rm -f "$out".part-*
-}
-split_range() {
-  local repo="$1" base="$2" from="$3" to="$4" out="$5" part
-  part="$out.part-$from-$to"
-  src_to "$part" pr list --repo "$repo" --state "$LIST_STATE" --base "$base" \
-    --search "$LIST_QUAL:$from..$to" \
-    --json "$LIST_JSON" \
-    --limit "$LIST_LIMIT"
-  [ "$(jq length "$part")" -lt "$LIST_LIMIT" ] && return 0
-  if [ "$from" = "$to" ]; then
-    echo "::error::$repo: $LIST_LIMIT PRs on $from alone; cannot list them exhaustively." >&2
-    exit 1
-  fi
-  local days mid
-  days=$(( ($(date -u -d "$to" +%s) - $(date -u -d "$from" +%s)) / 86400 ))
-  mid=$(date -u -d "$from +$((days / 2)) days" +%Y-%m-%d)
-  rm -f "$part"
-  split_range "$repo" "$base" "$from" "$mid" "$out"
-  split_range "$repo" "$base" "$(date -u -d "$mid +1 day" +%Y-%m-%d)" "$to" "$out"
+  rm -f "$out".pr-* "$light"
 }
 
 list_merged() {
@@ -236,7 +223,7 @@ select_cmd() {
     [ -s "$OUT/raw/tracked-refs.txt" ] && led=$(awk -F'#' -v r="$name" '$1 == r { print $2 }' "$OUT/raw/tracked-refs.txt" | jq -Rsc '[split("\n")[] | select(. != "") | tonumber]')
     jq -c --arg repo "$name" --arg mode "$mode" --argjson refs "$refs" --arg ts "${LOOKBACK_TS:-}" --argjson led "$led" \
       --argjson needtrack "$needtrack" --argjson bp "$bp" --argjson tracked "$tracked" \
-      --arg np "$NOISE_PATH" --arg nt "$NOISE_TITLE" --argjson bodycap "$BODY_CAP_CHARS" '
+      --arg np "$NOISE_PATH" --arg nt "$NOISE_TITLE" --arg sec "$SECURITY_RE" --argjson bodycap "$BODY_CAP_CHARS" '
       # Only dependency bots: app/gh-bot-collate authors real backports.
       def is_bot: (.author.login // "" | test("dependabot|renovate"; "i"));
       # Strip HTML comments, unchecked template boxes, tool footers, and
@@ -244,6 +231,8 @@ select_cmd() {
       def body_clean: (.body // "" | gsub("<!--[\\s\\S]*?-->"; "") | gsub("\r"; "")
         | gsub("(?m)^\\s*- \\[ \\][^\n]*\n?"; "") | gsub("(?m)^.*Generated with \\[Claude Code\\].*\n?"; "")
         | gsub("\n{3,}"; "\n\n"));
+      # Security-sensitive PRs never reach a model, an issue, or a digest.
+      def is_sec: ((.title + " " + ([.labels[].name] | join(" ")) + " " + body_clean) | test($sec; "i"));
       def checked($re): body_clean | test("- \\[[xX]\\] *(" + $re + ")"; "i");
       def breaking: ([.labels[].name] | any(test("breaking|backward-incompatible"; "i")))
                     or checked("Breaking");
@@ -267,6 +256,7 @@ select_cmd() {
            tracking_issue: ref("fixes|closes|resolves|part of|relates to|tracking"),
            original_pr: ref("backport(?: of)?|cherry[- ]pick(?: of)?"),
            drop: (if is_bot then "bot"
+                  elif is_sec then "security"
                   elif (.title | test($nt; "i")) and (breaking | not) then "noise_title"
                   elif ($real | length) == 0 then "noise_paths"
                   elif ($led | index($p.number)) then "ledger_tracked"
@@ -294,10 +284,12 @@ select_cmd() {
             bugfix_type: (map(select(.drop == "bugfix_type")) | length)
           },
           excluded_as_tracked: (map(select(.drop == "ledger_tracked")) | length),
+          excluded_as_security: (map(select(.drop == "security")) | length),
           candidates: map(select(.drop == null) | del(.drop)),
           # Ledger-tracked PRs are not shown to the model at all, so it
           # cannot promote one into a second issue.
-          others: map(select(.drop != null and .drop != "ledger_tracked"))
+          # Security-flagged PRs are withheld the same way: counted, never shown.
+          others: map(select(.drop != null and .drop != "ledger_tracked" and .drop != "security"))
         }' "${CLASSIFIED[@]}" > "$OUT/candidates.json"
 
   local n; n=$(jq '.candidates | length' "$OUT/candidates.json")
@@ -478,7 +470,7 @@ completeness_cmd() {
   # Only issues this workflow filed: notify refuses any other target.
   gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 200 \
     --search "major-watcher in:body" --json number,body,author \
-    | jq -c '[.[] | select(.author.login // "" | test("github-actions"))]' > "$OUT/raw/tracked.json"
+    | jq -c '[.[] | select(.author.login // "" | test("github-actions")) | select((.body // "") | contains("watcher:tracker-begin") | not)]' > "$OUT/raw/tracked.json"
   while read -r issue; do
     local num prs
     num=$(jq -r .number <<< "$issue")

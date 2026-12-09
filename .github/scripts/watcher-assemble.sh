@@ -22,7 +22,9 @@ mkdir -p "$OUT/handoff"
 jq -e '.verdicts | type == "array"' "$VERDICTS" > /dev/null 2>&1 || echo '{"verdicts":[]}' > "$VERDICTS"
 [ -s "$OUT/completeness.json" ] || echo '[]' > "$OUT/completeness.json"
 
-jq -n --arg mode "$MODE" --arg target "$TARGET" \
+SECURITY_RE=$(cat "$(dirname "$0")/../../.ai/release-watchers/security-pattern.txt")
+
+jq -n --arg mode "$MODE" --arg target "$TARGET" --arg sec "$SECURITY_RE" \
   --slurpfile cand "$OUT/candidates.json" \
   --slurpfile v "$VERDICTS" \
   --slurpfile cc "$OUT/completeness.json" '
@@ -59,7 +61,10 @@ jq -n --arg mode "$MODE" --arg target "$TARGET" \
       needs_a_look: ($entries | map(select(.verdict == "needs_a_look")) | length),
       confirmed: ($entries | map(select(.verdict == "confirmed")) | length)
     },
-    confirmed_items: [ $entries[] | select(.verdict == "confirmed") | . as $e
+    confirmed_items: [ $entries[] | select(.verdict == "confirmed")
+      # Second layer: model-written text that reads as security-sensitive is withheld.
+      | select(((.suggested_title // "") + " " + (.reason // "") + " " + (.summary // "")) | test($sec; "i") | not)
+      | . as $e
       | (src($e)) as $s
       | {source_prs: $s,
          evidence: reason_of($e),
@@ -73,10 +78,11 @@ jq -n --arg mode "$MODE" --arg target "$TARGET" \
             summary: ($e.summary // "" | clean),
             checkboxes: [($e.checkboxes // [])[] | clean | gsub("[\n\r]"; " ") | .[0:160] | select(test("\\S"))][0:8]
           } else {} end) ],
-    reviewed_items: [ $entries[] | select(.verdict != "confirmed") | . as $e
+    reviewed_items: [ $entries[] | select(.verdict != "confirmed")
+        | select(((.reason // "") + " " + (.suggested_title // "")) | test($sec; "i") | not) | . as $e
         | {status: $e.verdict, source_prs: src($e), reason: reason_of($e)} ]
   }
-  + (if $mode == "major" then {excluded_as_minor: $cand[0].excluded_as_minor, completeness_checks: $cc[0]} else {} end)
+  + (if $mode == "major" then {excluded_as_minor: $cand[0].excluded_as_minor, excluded_as_security: ($cand[0].excluded_as_security // 0), completeness_checks: $cc[0]} else {} end)
   ' > "$OUT/handoff/summary.json"
 
 jq -c '{filtered_count, promoted_from_index, verified_counts}' "$OUT/handoff/summary.json"

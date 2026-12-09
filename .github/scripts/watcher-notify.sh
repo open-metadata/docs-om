@@ -276,8 +276,74 @@ release_flow() {
   return 0
 }
 
+# ---- 1b. Major release watcher, one issue per run (TRACKER_MODE=single) ----
+# Each working run files ONE new issue ("<TRACKER_TITLE> - <run date>") that
+# lists what is new since the previous run: confirmed items as checkbox
+# bullets under "## <feature area>" headings, each naming its merged source
+# PRs. No sub-issues, no shared tracker. A run with nothing new files
+# nothing. PRs already named by an earlier run's issue (hidden pr markers,
+# or the issue-refs scan over this release's label) are skipped, so a PR is
+# never listed twice.
+RUN_ISSUE_NUM=""; RUN_ISSUE_URL=""; DOCS_REQUIRED=0
+single_flow() {
+  LEDGER_ROWS="$TMP/ledger.tsv"; : > "$LEDGER_ROWS"
+  bash "$(dirname "$0")/watcher-issue-refs.sh" "$TARGET_VERSION" > "$ISSUE_REFS" 2>/dev/null \
+    || { echo "::warning::Could not read existing issues for dedup; relying on markers only."; : > "$ISSUE_REFS"; }
+  local run_title="${TRACKER_TITLE:-[${TARGET_VERSION} Docs] Merged changes scan} - $(TZ=Asia/Kolkata date +%Y-%m-%d)"
+  local begin="<!-- ${PREFIX}:tracker-begin -->" end="<!-- ${PREFIX}:tracker-end -->"
+  : > "$TMP/rows.tsv"
+
+  while read -r item; do
+    area=$(jq -r .area <<< "$item")
+    title=$(jq -r .suggested_title <<< "$item")
+    breaking=$(jq -r .breaking <<< "$item")
+    new_prs='[]'
+    while read -r sp; do
+      id=$(jq -r '"\(.repo)#\(.number)"' <<< "$sp")
+      m=$(jq -r --arg p "$PREFIX" --arg style "$MARKER_STYLE" "$MK"'mk($p; "pr"; .repo; .number)' <<< "$sp")
+      if ledger_has "$id" || [ -n "$(find_issue_with "$m")" ]; then continue; fi
+      new_prs=$(jq -c --argjson sp "$sp" '. + [$sp]' <<< "$new_prs")
+    done < <(jq -c '.source_prs[]' <<< "$item")
+    if [ "$(jq length <<< "$new_prs")" -eq 0 ]; then echo "Already tracked: $title"; continue; fi
+
+    desc=$(jq -r 'if (.summary | test("\\S")) then .summary else .evidence end' <<< "$item" | tr '\n\r' '  ' | cut -c1-240 | sed -E 's/ +$//')
+    refs=$(jq -r '[.[] | "open-metadata/\(.repo)#\(.number)"] | join(", ")' <<< "$new_prs")
+    markers=$(jq -r --arg p "$PREFIX" --arg style "$MARKER_STYLE" "$MK"'[.[] | mk($p; "pr"; .repo; .number)] | join("")' <<< "$new_prs")
+    note=""; [ "$breaking" = "true" ] && note=" **Possible breaking change.**"
+    printf '%s\t- [ ] **%s**: %s (%s)%s %s\n' "$area" "$title" "$desc" "$refs" "$note" "$markers" >> "$TMP/rows.tsv"
+    DOCS_REQUIRED=$((DOCS_REQUIRED + 1))
+  done < <(jq -c '.confirmed_items[]' "$SUMMARY")
+
+  if [ ! -s "$TMP/rows.tsv" ]; then echo "No new doc needs this run; no issue created."; return 0; fi
+
+  # Areas alphabetical ("Other" last); bullets keep their order within an area.
+  awk -F'\t' '{ k = ($1 == "Other" || $1 == "") ? "~" : $1; print k "\t" $1 "\t" $2 }' "$TMP/rows.tsv" \
+    | sort -s -f -t"$(printf '\t')" -k1,1 > "$TMP/rows-sorted.tsv"
+  {
+    echo "Changes merged to \`main\` of open-metadata/OpenMetadata for the ${TARGET_VERSION} release that need documentation, found by the release watcher on $(TZ=Asia/Kolkata date +%Y-%m-%d) (IST). Tick a box once its docs are done."
+    echo; echo "$begin"; echo
+    awk -F'\t' '{ a = ($2 == "") ? "Other" : $2; if (a != last) { if (NR > 1) print ""; print "## " a; print ""; last = a } print $3 }' "$TMP/rows-sorted.tsv"
+    echo; echo "$end"
+  } > "$TMP/run-issue.md"
+
+  if [ "$DRY_RUN" = "true" ]; then
+    preview "### Would create: $run_title" "" "$(cat "$TMP/run-issue.md")" ""
+    DRY_LINES+=("$(printf '%s\t' "$run_title")")
+  else
+    mapfile -t aa < <(assign_args)
+    RUN_ISSUE_URL=$(gh issue create --repo "$REPO" --title "$run_title" --body-file "$TMP/run-issue.md" \
+                      --label "$TARGET_VERSION" "${aa[@]}")
+    RUN_ISSUE_NUM="${RUN_ISSUE_URL##*/}"
+    echo "Created $RUN_ISSUE_URL"
+    SLACK_LINES+=("$(printf '%s\t%s' "$run_title" "$RUN_ISSUE_URL")")
+  fi
+}
+
 # ---- 1. Confirmed items -> create or update tracking issues -------------
-if release_mode; then
+if [ "${TRACKER_MODE:-}" = "single" ] && release_mode; then
+  ISSUE_REFS="$TMP/issue-refs.txt"
+  single_flow
+elif release_mode; then
   release_flow
 else
 while read -r item; do
@@ -382,6 +448,7 @@ jq -r --arg mode "$MODE" '
   (. as $s | $s.scanned | to_entries[] | "| \(.key) | \(.value) | \($s.prefiltered_out[.key] // 0) |"),
   "",
   (if $mode == "major" then "Excluded as minor-bound: \(.excluded_as_minor.backport_found) backported, \(.excluded_as_minor.bugfix_type) bug fixes.\n" else empty end),
+  (if $mode == "major" and ((.excluded_as_security // 0) > 0) then "\(.excluded_as_security) PR(s) withheld from this report for separate review.\n" else empty end),
   "Candidates reviewed: \(.filtered_count). Prefiltered PRs stay listed to the model in its index; \(.promoted_from_index // 0) promoted to a full review.",
   "Confirmed \(.verified_counts.confirmed) · ruled out \(.verified_counts.ruled_out) · needs a look \(.verified_counts.needs_a_look) · held \(.verified_counts.held)",
   "",
@@ -395,14 +462,19 @@ jq -r --arg mode "$MODE" '
 if [ "$DRY_RUN" = "true" ]; then
   preview "### Digest comment" "" "$(cat "$TMP/digest.md")"
 else
+  if [ "${TRACKER_MODE:-}" = "single" ]; then
+    # One issue only: the digest goes on this run's issue (none when nothing was filed).
+    digest="${RUN_ISSUE_NUM:-}"
+  else
   digest=$(gh issue list --repo "$REPO" --state open --limit 50 --search "\"$DIGEST_TITLE\" in:title" --json number,title \
              | jq -r --arg t "$DIGEST_TITLE" '[.[] | select(.title == $t)] | first | .number // empty')
-  if [ -z "$digest" ]; then
+  fi
+  if [ -z "$digest" ] && [ "${TRACKER_MODE:-}" != "single" ]; then
     mapfile -t aa < <(assign_args)
     digest=$(gh issue create --repo "$REPO" --title "$DIGEST_TITLE" \
                --body "Running scan digest for the ${LABEL_TITLE} Release Watcher. One comment per run." "${aa[@]}" | grep -oE '[0-9]+$')
   fi
-  gh issue comment "$digest" --repo "$REPO" --body-file "$TMP/digest.md" > /dev/null
+  [ -z "$digest" ] || gh issue comment "$digest" --repo "$REPO" --body-file "$TMP/digest.md" > /dev/null
 fi
 
 # ---- 4. Report text for the Slack message (every run) --------------------
@@ -420,6 +492,13 @@ elif [ "${#SLACK_LINES[@]}" -gt 0 ]; then
   { echo "Issues created or updated (${#SLACK_LINES[@]}):"; printf '%s\n' "${SLACK_LINES[@]}"; } > "$SLACK_FILE"
 else
   echo "No new issues created." > "$SLACK_FILE"
+fi
+
+# Machine-readable run stats for the Slack table (single mode only).
+if [ "${TRACKER_MODE:-}" = "single" ]; then
+  jq -n --slurpfile s "$SUMMARY" --arg date "$(TZ=Asia/Kolkata date +'%Y-%m-%d %H:%M IST')" --arg url "${RUN_ISSUE_URL:-}" --argjson docs "$DOCS_REQUIRED" '
+    {date: $date, prs_merged: ($s[0].scanned | add // 0), docs_required: $docs, issue_url: $url}' \
+    > "$(dirname "$SLACK_FILE")/slack-stats.json"
 fi
 
 if [ "$DRY_RUN" = "true" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
