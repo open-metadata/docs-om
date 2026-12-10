@@ -1,0 +1,88 @@
+---
+title: Load Demo Sample Data on Kubernetes | Official Documentation
+description: Load the OpenMetadata demo dataset into a Helm deployment by running the sample data workflow from your machine with the ingestion bot token.
+sidebarTitle: Load Demo Sample Data
+collate: false
+canonical: "https://docs.open-metadata.org/v2.1.x/deployment/kubernetes/sample-data"
+---
+
+# Load Demo Sample Data on Kubernetes
+
+The OpenMetadata Helm charts don't run the sample data workflow, so a Kubernetes deployment starts without the demo dataset. The demo dataset includes sample services, tables, dashboards, pipelines, lineage, and users. To load it, follow the steps on this page.
+
+<Note>
+
+The **Store Sample Data** option of an auto-classification workflow (`storeSampleData`) isn't related to the demo dataset. That option stores sample rows from tables you ingested yourself.
+
+</Note>
+
+## Requirements
+
+- A running OpenMetadata deployment, installed with Helm, that you can reach from your machine.
+- Python 3.10 or later, and `git`.
+- An OpenMetadata admin account, to copy the ingestion bot token from **Settings** > **Bots**.
+
+## Step 1: Install the Ingestion Package
+
+Install the `openmetadata-ingestion` package with the `sample-data` extra. Use the version that matches your OpenMetadata server, for example `openmetadata-ingestion==2.0.10.3` for OpenMetadata 2.0.10.
+
+```bash
+python3 -m venv env
+source env/bin/activate
+pip install "openmetadata-ingestion[sample-data]==x.y.z"
+```
+
+## Step 2: Download the Demo Dataset
+
+The demo dataset and the workflow file come from the OpenMetadata repository. Download the release tag that matches your OpenMetadata server, so the dataset matches the server version. For example, for OpenMetadata 2.0.10, use the tag `2.0.10-release`:
+
+```bash
+git clone --depth 1 --branch 2.0.10-release https://github.com/open-metadata/OpenMetadata.git
+cd OpenMetadata/ingestion
+```
+
+Run the remaining steps from the `ingestion` directory. The workflow file reads the dataset from the relative path `./examples/sample_data`.
+
+## Step 3: Copy the Ingestion Bot Token
+
+1. In OpenMetadata, go to **Settings** > **Bots**.
+2. Click **ingestion-bot**.
+3. Copy the JWT token.
+
+## Step 4: Forward the Server Port (Optional)
+
+If OpenMetadata is not exposed outside the cluster, forward the server port to your machine. Keep this terminal open while the workflow runs:
+
+```bash
+kubectl port-forward service/openmetadata 8585:8585 -n <namespace>
+```
+
+## Step 5: Edit the Workflow File
+
+Open `pipelines/sample_data.yaml` and update `workflowConfig.openMetadataServerConfig`:
+
+- Set `hostPort` to your OpenMetadata server URL, ending with `/api`. With port forwarding, keep `http://localhost:8585/api`.
+- Replace the `jwtToken` value with the ingestion bot token you copied in Step 3.
+
+```yaml
+workflowConfig:
+  openMetadataServerConfig:
+    hostPort: http://localhost:8585/api
+    authProvider: openmetadata
+    securityConfig:
+      jwtToken: "<ingestion-bot-token>"
+```
+
+<Warning>
+
+The workflow file ships with an example token. Replace it with your own bot token. Don't commit your token to source control.
+
+</Warning>
+
+## Step 6: Run the Workflow
+
+```bash
+metadata ingest -c pipelines/sample_data.yaml
+```
+
+When the workflow finishes, the demo assets appear in OpenMetadata, for example under the `sample_data` database service.
