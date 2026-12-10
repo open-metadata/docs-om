@@ -1,0 +1,123 @@
+---
+title: Create, Schedule, and Run a Test Suite Pipeline with the Python SDK
+description: "Use the OpenMetadata Python SDK to create a pipeline for an existing test suite, set its schedule, deploy it, and trigger a run."
+sidebarTitle: Test Suite Pipeline
+---
+
+# Create, Schedule, and Run a Test Suite Pipeline with the Python SDK
+
+This guide shows how to use the Python SDK to add a pipeline to a test suite that already exists, give it a schedule, deploy it, and run it on demand. The test suite can be a table's test suite or a logical test suite.
+
+Before you start, install and set up the Python SDK. For more information, see [Python SDK](/v2.2.x-SNAPSHOT/api-reference/sdk/python).
+
+## Permissions the Bot Needs
+
+The bot or user whose token you use needs these operations on **Ingestion Pipeline**:
+
+- `Create` to create the pipeline.
+- `Deploy` to deploy it.
+- `Trigger` to run it. `EditAll` doesn't include `Trigger`.
+
+## 1. Prepare the Client
+
+Create a client that connects to your OpenMetadata server with the bot's JWT token.
+
+```python
+from metadata.generated.schema.entity.services.connections.metadata.openMetadataConnection import (
+    AuthProvider,
+    OpenMetadataConnection,
+)
+from metadata.generated.schema.security.client.openMetadataJWTClientConfig import (
+    OpenMetadataJWTClientConfig,
+)
+from metadata.ingestion.ometa.ometa_api import OpenMetadata
+
+server_config = OpenMetadataConnection(
+    hostPort="http://localhost:8585/api",
+    authProvider=AuthProvider.openmetadata,
+    securityConfig=OpenMetadataJWTClientConfig(jwtToken="<bot-jwt-token>"),
+)
+metadata = OpenMetadata(server_config)
+```
+
+## 2. Get the Existing Test Suite
+
+A table's test suite has the fully qualified name `<table FQN>.testSuite`. A logical test suite uses the name you gave it.
+
+```python
+from metadata.generated.schema.tests.testSuite import TestSuite
+
+table_fqn = "snowflake_prod.analytics.public.customers"
+test_suite = metadata.get_by_name(entity=TestSuite, fqn=f"{table_fqn}.testSuite")
+```
+
+## 3. Create the Pipeline With a Schedule
+
+The pipeline's `service` is the test suite itself, with the type `testSuite`. Set the schedule as a cron expression in `scheduleInterval`.
+
+```python
+from metadata.generated.schema.api.services.ingestionPipelines.createIngestionPipeline import (
+    CreateIngestionPipelineRequest,
+)
+from metadata.generated.schema.entity.services.ingestionPipelines.ingestionPipeline import (
+    AirflowConfig,
+    PipelineType,
+)
+from metadata.generated.schema.metadataIngestion.testSuitePipeline import (
+    TestSuiteConfigType,
+    TestSuitePipeline,
+)
+from metadata.generated.schema.metadataIngestion.workflow import SourceConfig
+from metadata.generated.schema.type.entityReference import EntityReference
+
+pipeline = metadata.create_or_update(
+    CreateIngestionPipelineRequest(
+        name="customers_daily_tests",
+        service=EntityReference(id=test_suite.id, type="testSuite"),
+        pipelineType=PipelineType.TestSuite,
+        sourceConfig=SourceConfig(
+            config=TestSuitePipeline(
+                type=TestSuiteConfigType.TestSuite,
+                entityFullyQualifiedName=table_fqn,
+                testCases=None,
+            )
+        ),
+        airflowConfig=AirflowConfig(scheduleInterval="0 6 * * *"),
+    )
+)
+```
+
+- **testCases**: `None` runs every test case in the suite. To run only some of them, pass a list of test case names.
+- **entityFullyQualifiedName**: The table's fully qualified name. Leave it out for a logical test suite.
+- **scheduleInterval**: The cron expression for the schedule. `0 6 * * *` runs every day at 6:00 AM.
+
+## 4. Deploy the Pipeline
+
+The Python client has no deploy method. Call the deploy endpoint through the client:
+
+```python
+metadata.client.post(f"/services/ingestionPipelines/deploy/{pipeline.id.root}")
+```
+
+After the pipeline is deployed, it runs on its schedule.
+
+## 5. Run the Pipeline Now
+
+To run the pipeline once without waiting for its schedule, trigger it:
+
+```python
+response = metadata.run_pipeline(str(pipeline.id.root))
+print(response)
+```
+
+`run_pipeline` calls `POST /v1/services/ingestionPipelines/trigger/{id}`. In OpenMetadata 2.1 and later it returns the trigger response from the pipeline service (`PipelineServiceClientResponse`). In OpenMetadata 2.0 it returns the updated `IngestionPipeline`.
+
+## Use the REST API Instead
+
+The same steps work with the REST API:
+
+| Step | Endpoint |
+|---|---|
+| Create the pipeline | `POST /v1/services/ingestionPipelines` |
+| Deploy it | `POST /v1/services/ingestionPipelines/deploy/{id}` |
+| Run it now | `POST /v1/services/ingestionPipelines/trigger/{id}` |
