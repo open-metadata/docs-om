@@ -1,6 +1,6 @@
 ---
 title: Airflow Connector | OpenMetadata Workflow Orchestration
-description: Connect Apache Airflow to OpenMetadata effortlessly. Complete setup guide, configuration steps, and pipeline metadata extraction for seamless data lineage tracking.
+description: Connect Apache Airflow to OpenMetadata effortlessly. Complete setup guide, configuration steps, and pipeline metadata extraction for seamless data lineage tracking, including how to create the service when OpenMetadata can't reach Airflow.
 sidebarTitle: Overview
 canonical: "https://docs.open-metadata.org/v2.1.x/connectors/pipeline/airflow"
 ---
@@ -127,6 +127,23 @@ At a glance:
 Once the credentials have been added, click on **Test Connection** and **Save** the changes.
 
 <img src="/public/images/connectors/test-connection.png" alt="Test Connection" />
+
+#### Create the Service When the Connection Test Fails
+
+If Airflow runs where OpenMetadata can't reach it, such as a private network, the Airflow connection test can't pass. You don't need to create the Airflow service in the OpenMetadata UI. Use one of these options instead:
+
+- **Run the ingestion externally**: When you run the Airflow metadata workflow outside OpenMetadata with a [YAML file](/v2.0.x/connectors/pipeline/airflow/yaml), the workflow creates the pipeline service on its first run if no service with that `serviceName` exists. To keep the connection details out of OpenMetadata, set `storeServiceConnection: false` under `workflowConfig.openMetadataServerConfig`. With `storeServiceConnection: false`, every workflow for this service must include `serviceConnection` in its YAML, because OpenMetadata doesn't store the connection.
+- **Use the lineage backend or operator**: The [lineage backend](/v2.0.x/connectors/pipeline/airflow/lineage-backend#pipeline-service) creates the Airflow service if it doesn't exist.
+- **Push metadata with your own API calls**: Create the service first with `POST /api/v1/services/pipelineServices`. Only `name` and `serviceType` are required. The connection details are optional:
+
+  ```bash
+  curl -X POST "https://<your-openmetadata-host>/api/v1/services/pipelineServices" \
+    -H "Authorization: Bearer <bot-token>" \
+    -H "Content-Type: application/json" \
+    -d '{"name": "my_airflow", "serviceType": "Airflow"}'
+  ```
+
+For any of these options, use the `ingestion-bot` token. Its `IngestionBotRole` role allows `Create`, `BulkCreate`, `BulkUpdate`, `EditAll`, `ViewAll`, `Delete`, and `Trigger` on all resources, which covers creating the service and pushing metadata. If you use a different bot, assign it the `IngestionBotRole` role.
 
 ### Step 5: Configure Ingestion Options
 
