@@ -1,6 +1,6 @@
 ---
 title: "Use Cases: Roles and Policies"
-description: Review real-world role-based access use cases for securing metadata access across teams, departments, and personas.
+description: Review real-world role-based access use cases for securing metadata access across teams, departments, and personas, such as letting business users create alerts and run ingestion pipelines.
 sidebarTitle: "Use Cases: Roles and Policies"
 canonical: "https://docs.open-metadata.org/v2.1.x/how-to-guides/admin-guide/roles-policies/use-cases"
 ---
@@ -210,6 +210,24 @@ Add a rule to a policy that applies to owners:
 | **Condition** | `isOwner()` |
 
 `OrganizationPolicy-Owner-Rule` allows owners to edit everything, but the `Deny` rule wins. Add an `Allow` rule for `EditCertification` to the role that your data stewards have, without the `isOwner()` condition. A steward who doesn't own an asset can still set its certification. A steward who also owns the asset is blocked by the `Deny` rule.
+
+### Use Case 13: Let Business Users Create Alerts and Run Ingestion Pipelines
+
+**Goal**: Let business users create their own alerts and run existing ingestion pipelines, without giving them admin access.
+
+No built-in role covers this. Create a policy with the following rules, each with the effect set to `Allow`:
+
+| Resource | Operations | What it allows |
+|---|---|---|
+| Event Subscription | `ViewAll`, `Create`, `EditAll`, `Delete` | View, create, edit, and delete alerts |
+| Ingestion Pipeline | `ViewAll`, `Trigger` | View ingestion pipelines and run them |
+| Notification Template | `ViewAll` | Optional: choose a notification template when creating an alert |
+
+Create a role, such as `Business User`, assign this policy to it, and assign the role to the users or teams.
+
+- **Running a pipeline**: `Trigger` is the only operation that runs a pipeline. `EditAll` doesn't include it.
+- **Stopping a run**: Stopping a running pipeline needs `EditAll` on Ingestion Pipeline. To limit this, add a separate rule with `EditAll` and a condition, such as `isOwner()` for pipelines the user owns or `matchTeam()` for pipelines in the user's team.
+- **`Kill` doesn't stop ingestion runs**: Granting `Kill` alone doesn't let a user stop a running ingestion pipeline. Stopping a run checks `EditAll`.
 
 ## Related Pages
 
