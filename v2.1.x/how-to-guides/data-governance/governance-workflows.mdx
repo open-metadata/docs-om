@@ -162,6 +162,54 @@ A **User Approval** task goes to the reviewers or owners that the node selects. 
 
 The default `SuggestionTaskWorkflow` uses these settings from OpenMetadata 2.1.1, so a suggestion task on an asset with no owner goes to the service owners, then the domain owners, then the administrators.
 
+## Detect Field Change
+
+The **Detect Field Change** node checks which fields changed in the asset update that started the workflow. Use it to run a step only when a specific field changes. For example, send a change to review only when someone edits the tags or the description.
+
+To configure it:
+
+1. In **Drag and Drop Nodes**, under **Automated Tasks**, drag **Detect Field Change** onto the canvas and click it.
+
+    <img src="/public/images/v2.1.x/how-to-guides/governance-workflows/detect-field-change-node.png" alt="Workflow Builder with the Detect Field Change node highlighted under Automated Tasks in the Drag and Drop Nodes panel" />
+
+2. Enter a **Display Name**. Optional: Enter a **Description**.
+3. Click **AND** or **OR**:
+    - **OR** (default): The node is true when at least one rule matches.
+    - **AND**: The node is true only when every rule matches.
+4. Add one or more rules. For each rule, select a field and one or more values. The fields include **Name**, **Display Name**, **Description**, **Owners**, **Reviewers**, **Tags**, **Certification**, **Domains**, **Data Products**, **Glossary Terms**, **Synonyms**, **Related Terms**, **References**, **Experts**, and **Extension**. Click the plus icon to add another rule.
+
+    <img src="/public/images/v2.1.x/how-to-guides/governance-workflows/detect-field-change-config.png" alt="Detect Field Change panel with Display Name, Description, the AND and OR buttons, and the Select field list showing Name, Display Name, fullyQualifiedName, Description, Owners, and Reviewers" />
+
+5. Click **Save**.
+
+How the node matches a rule:
+
+- **Changed fields**: The node looks at the fields that were added, updated, or deleted in the change.
+- **Value matching**: A rule matches when the changed field has that name and its value contains one of the rule's values. For tags, the node compares against the tag's fully qualified name, for example `PII.Sensitive`.
+- **No rules**: A node with no rules is always true.
+- **New assets**: When the asset is newly created, there is no field change to check, so the node is true.
+
+The node has two output branches, **True** and **False**. Connect both branches so every workflow path is complete.
+
+## Revert Changes
+
+The **Revert Changes** node undoes a change to an asset by restoring the asset to its last approved version. Use it on the rejected branch of a **User Approval** task, so a rejected edit doesn't stay on the asset. The default Glossary Approval workflow uses it this way.
+
+To configure it, drag **Revert Changes** from **Automated Tasks** onto the canvas, click it, enter a **Display Name**, and click **Save**. The node has no other settings. The panel shows "This node will restore the entity back to its last approved version."
+
+<img src="/public/images/v2.1.x/how-to-guides/governance-workflows/revert-changes-node.png" alt="Workflow Builder with the Revert Changes node highlighted under Automated Tasks in the Drag and Drop Nodes panel" />
+
+<img src="/public/images/v2.1.x/how-to-guides/governance-workflows/revert-changes-config.png" alt="Revert Changes panel with Display Name and Description fields and the message This node will restore the entity back to its last approved version" />
+
+- **What it restores**: The most recent earlier version that was approved. If the asset has no approved version, OpenMetadata keeps the current version and sets its status to **Rejected**.
+- **Who made the change**: OpenMetadata records the revert as made by the user who rejected the change, or by `governance-bot` when no user is known.
+
+Revert Changes has no output branches. Connect it to the next step or to an **End** node.
+
+<Note>
+**Note**: The **Policy Enforcement** node also appears under **Automated Tasks**, but OpenMetadata doesn't run it. A workflow that uses it fails with "policyAgentTask is a Collate-only feature".
+</Note>
+
 ## Naming Rules
 
 OpenMetadata uses some names you enter to build the variables that the workflow runs on, so they accept only letters, digits, and underscores (`_`):
