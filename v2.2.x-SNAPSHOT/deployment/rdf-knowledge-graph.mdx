@@ -78,6 +78,25 @@ RDF is configured in `openmetadata.yaml` under the `rdf` section. Every setting 
 | `RDF_BULK_ENTITY_BATCH_SIZE` | `100` | Entity models per bulk write. |
 | `RDF_BULK_RELATIONSHIP_SOURCE_BATCH_SIZE` | `100` | Relationship sources per bulk write. |
 | `RDF_BULK_LINEAGE_EDGE_BATCH_SIZE` | `50` | Detailed lineage edges per SPARQL update. |
+| `RDF_MAX_UPDATE_PAYLOAD_BYTES` | `4194304` (4 MiB) | Approximate largest body of a bulk SPARQL update. OpenMetadata splits larger batches. A single entity larger than the limit is still sent alone. Minimum `65536`. |
+| `RDF_MAX_APPEND_PAYLOAD_BYTES` | `16777216` (16 MiB) | Approximate largest body of an insert-only bulk write. Larger bodies mean fewer write transactions in Fuseki. Minimum `65536`. |
+| `RDF_BULK_APPEND_ENTITY_BATCH_SIZE` | `1000` | Most entities in one insert-only bulk write. |
+| `RDF_STREAMING_APPEND_ENABLED` | `true` | Stream insert-only writes to Fuseki instead of building them in memory first. Turn it off only to diagnose transport problems. |
+| `RDF_GZIP_REQUESTS` | `false` | Compress streamed insert-only writes with gzip. It can shorten the time Fuseki holds its write lock on a slow network. Test throughput before you turn it on. |
+| `RDF_GRAPH_REPLACE_CHUNK_BYTES` | `16777216` (16 MiB) | Largest request used to replace a whole named graph, such as an active ontology release. A larger graph is uploaded in chunks. Keep it at or below the Fuseki upload limit (`OPENMETADATA_MAX_UPLOAD_BYTES`). Range `65536` to `67108864`. |
+
+### Storage maintenance
+
+Fuseki keeps the old copy of the data every time a write replaces it, so the dataset's disk use grows until the dataset is compacted. OpenMetadata compacts the serving dataset on a schedule. Fuseki blocks writes to the dataset for the whole compaction, which copies only the live data.
+
+| Environment Variable | Default | Description |
+|---|---|---|
+| `RDF_STORAGE_MAINTENANCE_ENABLED` | `true` | Compact the serving dataset automatically. |
+| `RDF_COMPACTION_INTERVAL_HOURS` | `24` | Longest time between compactions of a dataset that receives writes. Minimum `1`. |
+| `RDF_MAINTENANCE_MAX_DURATION_MINUTES` | `240` | Longest a compaction, or the clear that starts an in-place rebuild, may take before the run is reported as unfinished. Writes to the dataset stay paused meanwhile. |
+| `RDF_URGENT_COMPACTION_FREE_PERCENT` | `50` | Compact right away, without waiting for the interval, when the store's free space falls below this percentage of its volume or the store refuses writes. If a compaction can't bring free space back above this percentage, urgent compactions wait for the next scheduled one. Only stores that report their volume, such as the `openmetadata/fuseki` image, are checked. Range `1` to `99`. |
+
+Size the Fuseki volume so it can hold the live data plus a full copy during compaction.
 
 ### Inference and reasoning
 
@@ -119,6 +138,12 @@ rdf:
   bulkEntityBatchSize: ${RDF_BULK_ENTITY_BATCH_SIZE:-100}
   bulkRelationshipSourceBatchSize: ${RDF_BULK_RELATIONSHIP_SOURCE_BATCH_SIZE:-100}
   bulkLineageEdgeBatchSize: ${RDF_BULK_LINEAGE_EDGE_BATCH_SIZE:-50}
+  maxUpdatePayloadBytes: ${RDF_MAX_UPDATE_PAYLOAD_BYTES:-4194304}
+  maxAppendPayloadBytes: ${RDF_MAX_APPEND_PAYLOAD_BYTES:-16777216}
+  graphReplaceChunkBytes: ${RDF_GRAPH_REPLACE_CHUNK_BYTES:-16777216}
+  bulkAppendEntityBatchSize: ${RDF_BULK_APPEND_ENTITY_BATCH_SIZE:-1000}
+  streamingAppendEnabled: ${RDF_STREAMING_APPEND_ENABLED:-true}
+  gzipRequests: ${RDF_GZIP_REQUESTS:-false}
   materializedInferenceEnabled: ${RDF_MATERIALIZED_INFERENCE_ENABLED:-false}
   username: ${RDF_REMOTE_USERNAME:-"admin"}
   password: ${RDF_REMOTE_PASSWORD:-"admin"}
@@ -130,6 +155,11 @@ rdf:
   federation:
     enabled: ${RDF_FEDERATION_ENABLED:-false}
     allowedEndpoints: ${RDF_FEDERATION_ALLOWED_ENDPOINTS:-[]}
+  storageMaintenance:
+    enabled: ${RDF_STORAGE_MAINTENANCE_ENABLED:-true}
+    compactionIntervalHours: ${RDF_COMPACTION_INTERVAL_HOURS:-24}
+    maxDurationMinutes: ${RDF_MAINTENANCE_MAX_DURATION_MINUTES:-240}
+    urgentFreeSpacePercent: ${RDF_URGENT_COMPACTION_FREE_PERCENT:-50}
 ```
 
 <Warning>
