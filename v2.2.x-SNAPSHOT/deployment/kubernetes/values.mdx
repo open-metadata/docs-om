@@ -22,7 +22,7 @@ This page list all the supported helm values for OpenMetadata Helm Charts.
 | openmetadata.config.authentication.clientId | string | `Empty String` | AUTHENTICATION_CLIENT_ID |
 | openmetadata.config.authentication.callbackUrl | string | `Empty String` | AUTHENTICATION_CALLBACK_URL |
 | openmetadata.config.authentication.enableSelfSignup | bool | `true` | AUTHENTICATION_ENABLE_SELF_SIGNUP |
-| openmetadata.config.authentication.jwtPrincipalClaims | list | `[email,preferred_username,sub]` | AUTHENTICATION_JWT_PRINCIPAL_CLAIMS |
+| openmetadata.config.authentication.jwtPrincipalClaims | list | `[email,preferred_username,sub]` | AUTHENTICATION_JWT_PRINCIPAL_CLAIMS (deprecated since OpenMetadata 2.1, use `AUTHENTICATION_EMAIL_CLAIM`) |
 | openmetadata.config.authentication.ldapConfiguration.host | string | `localhost` | AUTHENTICATION_LDAP_HOST |
 | openmetadata.config.authentication.ldapConfiguration.port |int | 10636 | AUTHENTICATION_LDAP_PORT |
 | openmetadata.config.authentication.ldapConfiguration.dnAdminPrincipal | string | `cn=admin,dc=example,dc=com` | AUTHENTICATION_LOOKUP_ADMIN_DN |
@@ -99,10 +99,10 @@ This page list all the supported helm values for OpenMetadata Helm Charts.
 | openmetadata.config.authorizer.allowedEmailRegistrationDomains | list | `[all]` | AUTHORIZER_ALLOWED_REGISTRATION_DOMAIN |
 | openmetadata.config.authorizer.className | string | `org.openmetadata.service.security.DefaultAuthorizer` | AUTHORIZER_CLASS_NAME |
 | openmetadata.config.authorizer.containerRequestFilter | string | `org.openmetadata.service.security.JwtFilter` | AUTHORIZER_REQUEST_FILTER |
-| openmetadata.config.authorizer.enforcePrincipalDomain | bool | `false` | AUTHORIZER_ENFORCE_PRINCIPAL_DOMAIN |
+| openmetadata.config.authorizer.enforcePrincipalDomain | bool | `false` | AUTHORIZER_ENFORCE_PRINCIPAL_DOMAIN (deprecated since OpenMetadata 2.1, use `AUTHORIZER_ALLOWED_EMAIL_DOMAINS`) |
 | openmetadata.config.authorizer.enableSecureSocketConnection | bool | `false` | AUTHORIZER_ENABLE_SECURE_SOCKET |
-| openmetadata.config.authorizer.initialAdmins | list | `[admin]` | AUTHORIZER_ADMIN_PRINCIPALS |
-| openmetadata.config.authorizer.principalDomain | string | `open-metadata.org` | AUTHORIZER_PRINCIPAL_DOMAIN |
+| openmetadata.config.authorizer.initialAdmins | list | `[admin]` | AUTHORIZER_ADMIN_PRINCIPALS (deprecated since OpenMetadata 2.1, use `AUTHORIZER_ADMIN_EMAILS`) |
+| openmetadata.config.authorizer.principalDomain | string | `open-metadata.org` | AUTHORIZER_PRINCIPAL_DOMAIN (deprecated since OpenMetadata 2.1, use `AUTHORIZER_BOT_DOMAIN` for bots and `AUTHORIZER_ALLOWED_EMAIL_DOMAINS` to restrict domains) |
 | openmetadata.config.airflow.auth.password.secretRef | string | `airflow-secrets` | AIRFLOW_PASSWORD |
 | openmetadata.config.airflow.auth.password.secretKey | string | `openmetadata-airflow-password` | AIRFLOW_PASSWORD |
 | openmetadata.config.airflow.auth.username | string | `admin` | AIRFLOW_USERNAME |
@@ -287,6 +287,40 @@ To set it in Helm, pass it with `extraEnvs`:
 extraEnvs:
   - name: OPENMETADATA_SERVER_URL
     value: https://openmetadata.example.com
+```
+
+### Email-First Sign-In Settings
+
+Since OpenMetadata 2.1, OpenMetadata can identify users by their email address instead of a principal name built from JWT claims. The Helm chart has no values for these settings, so set them with `extraEnvs`. The deprecated settings in the table above keep working for existing deployments. For how each setting behaves, see [Email-First User Identity](/v2.2.x-SNAPSHOT/deployment/security/configuration-parameters#email-first-user-identity).
+
+| Environment Variable | Default | Description |
+|---|---|---|
+| `AUTHENTICATION_EMAIL_CLAIM` | Empty | The JWT claim that holds the user's email address, for example `email`. When it's empty, OpenMetadata keeps using `AUTHENTICATION_JWT_PRINCIPAL_CLAIMS`. |
+| `AUTHENTICATION_DISPLAY_NAME_CLAIM` | Empty | The JWT claim that holds the user's display name, for example `name`. Used only when `AUTHENTICATION_EMAIL_CLAIM` is set. |
+| `AUTHORIZER_ADMIN_EMAILS` | `[]` | Email addresses of the users who get admin privileges, for example `[alice@example.com,bob@example.com]`. Replaces `AUTHORIZER_ADMIN_PRINCIPALS`. |
+| `AUTHORIZER_ALLOWED_EMAIL_DOMAINS` | `[]` | Email domains allowed to sign in, for example `[example.com]`. Empty allows every domain. Replaces `AUTHORIZER_ENFORCE_PRINCIPAL_DOMAIN` and `AUTHORIZER_ALLOWED_DOMAINS`. |
+| `AUTHORIZER_BOT_DOMAIN` | Empty | Email domain for the bots OpenMetadata creates, for example `ingestion-bot@<domain>`. When it's empty, OpenMetadata uses `AUTHORIZER_PRINCIPAL_DOMAIN`. Replaces `AUTHORIZER_PRINCIPAL_DOMAIN` for bots. |
+
+```yaml
+extraEnvs:
+  - name: AUTHENTICATION_EMAIL_CLAIM
+    value: email
+  - name: AUTHORIZER_ADMIN_EMAILS
+    value: "[alice@example.com]"
+  - name: AUTHORIZER_ALLOWED_EMAIL_DOMAINS
+    value: "[example.com]"
+```
+
+### Console Log Level
+
+Since OpenMetadata 2.0.2, the `CONSOLE_LOG_LEVEL` environment variable sets the lowest level of log messages that the server writes to the console (stdout). It's separate from `LOG_LEVEL`, which sets which messages the server logs at all. The default is `TRACE`, so the console shows every message that `LOG_LEVEL` lets through. Set it to `OFF` to stop console output, or to a level such as `WARN` or `ERROR` to show only those messages. The file logs under `logs/` don't change.
+
+`kubectl logs` reads the console, so keep the console on in Kubernetes. To set it in Helm, pass it with `extraEnvs`:
+
+```yaml
+extraEnvs:
+  - name: CONSOLE_LOG_LEVEL
+    value: WARN
 ```
 
 ## Chart Values
