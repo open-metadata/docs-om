@@ -1,62 +1,43 @@
 ---
 title: External Profiler Workflow | Official Documentation
-description: Trigger external profiling workflows to capture custom metrics and analyze datasets based on business context.
+description: Run the profiler workflow outside OpenMetadata, from the metadata CLI or Python, against one database service with a YAML config.
 sidebarTitle: External workflow
 ---
 
 # External Profiler Workflow
 
-<Tip>
+Run the profiler workflow on your own infrastructure, for example from a scheduler you already use, instead of from OpenMetadata. An external profiler workflow profiles the tables of one database service in OpenMetadata. Set the service with `source.serviceName`.
 
-Note that this requires OpenMetadata 1.13 or higher.
-
-</Tip>
-
-Consider a use case where you have a large database source with multiple databases and schemas which are maintained by
-different teams within your organization. You have created multiple database services within OpenMetadata depending on
-your use case by applying various filters on this large source. Now, instead of running a profiler pipeline for each
-service, you want to run a **single workflow profiler for the entire source**, irrespective of the OpenMetadata service which an asset would belong to. This document will guide you on how to achieve this.
-
-<Tip>
-
-Note that running a single profiler workflow is only supported if you run the workflow **externally**, not from OpenMetadata.
-
-</Tip>
+<Note>
+**Note**: Every profiler workflow, including an external one, needs `source.serviceName`. The workflow profiles only that service's tables, so to profile several services, run one workflow per service. For more information, see [Profiler and Sampling Settings](/v2.1.x/deployment/upgrade/breaking-changes/data-quality#profiler-and-sampling-settings).
+</Note>
 
 <ExternalIngestionDeployment />
 
 ### Requirements
 
-In order to run the external profiler with external sample data you will need to install the following packages:
+Install the ingestion package with the plugin for your connector. Match the package version to your OpenMetadata server version. The commands on this page use `~=2.1.1.0`, which matches a 2.1.1 server. Replace it with your server version.
 
 ```commandline
-pip install "openmetadata-ingestion[<connector>,datalake,trino]~=2.1.0.0"
+pip install "openmetadata-ingestion[<connector>]~=2.1.1.0"
 ```
 
-Where `<connector>` is the name of the connector that you want to run against. Each specific installation command
-will be shared on its documentation [page](/v2.1.x/connectors/database).
-
-For example, to run against Athena, we need to install:
+Where `<connector>` is the name of the connector that you want to run against. Each connector's installation command is on its page in [Database Connectors](/v2.1.x/connectors/database). For example, to run against Snowflake, install the following:
 
 ```commandline
-pip install "openmetadata-ingestion[athena,datalake,trino]~=2.1.0.0"
+pip install "openmetadata-ingestion[snowflake]~=2.1.1.0"
 ```
-
-- The `athena` plugin will bring all the requirements to connect to the Athena Service
-- The `datalake` plugin helps us connect to S3 to manage the sample data.
-- The `trino` plugin will only be needed temporarily
 
 ## 1. Define the YAML Config
 
-You will need to prepare a yaml file for the data profiler depending on the database source.
-You can get details of how to define a yaml file for data profiler for each connector [here](/v2.1.x/connectors/database).
+Prepare a YAML file for the profiler workflow. For the details of the profiler YAML for each connector, see [Database Connectors](/v2.1.x/connectors/database).
 
-For example, consider if the data source was snowflake, then the yaml file would have looked like as follows.
-
+For example, for a Snowflake service named `snowflake_prod`, the YAML looks like this:
 
 ```snowflake_external_profiler.yaml
 source:
   type: snowflake
+  serviceName: snowflake_prod
   serviceConnection:
     config:
       type: Snowflake
@@ -71,61 +52,27 @@ source:
       computeColumnMetrics: true
       # schemaFilterPattern:
       #   includes:
-      #   # - .*mydatabase.*
       #   - .*default.*
       # tableFilterPattern:
       #   includes:
-      #   # - ^cloudfront_logs11$
       #   - ^map_table$
-      #   # - .*om_glue_test.*
 processor:
   type: "orm-profiler"
   config:
     tableConfig:
-    - fullyQualifiedName: local_snowflake.mydatabase.mydschema.mytable
+    - fullyQualifiedName: snowflake_prod.mydatabase.myschema.mytable
       sampleDataCount: 50
     # schemaConfig:
-    # - fullyQualifiedName: demo_snowflake.new_database.new_dschema
+    # - fullyQualifiedName: snowflake_prod.mydatabase.myschema
     #   sampleDataCount: 50
     #   profileSampleConfig:
     #     sampleConfigType: STATIC
     #     config:
     #       profileSample: 1
     #       profileSampleType: ROWS
-    #   sampleDataStorageConfig:
-    #     config:
-    #       bucketName: awsdatalake-testing
-    #       prefix: data/sales/demo1
-    #       overwriteData: false
-    #       storageConfig:
-    #         awsRegion: us-east-2
-    #         awsAccessKeyId: <your-access-key-id>
-    #         awsSecretAccessKey: <your-secrets-access-key>
-    #         awsSessionToken: <your-session-token>
-    #         assumeRoleArn: <assume-role-arn>
-    #         assumeRoleSessionName: <session-name>
-    #         assumeRoleSourceIdentity: <source-identity-assume-role>
     # databaseConfig:
-    # - fullyQualifiedName: snowflake_prod.prod_db
+    # - fullyQualifiedName: snowflake_prod.mydatabase
     #   sampleDataCount: 50
-    #   profileSampleConfig:
-    #     sampleConfigType: STATIC
-    #     config:
-    #       profileSample: 1
-    #       profileSampleType: ROWS
-    #   sampleDataStorageConfig:
-    #     config:
-    #       bucketName: awsdatalake-testing
-    #       prefix: data/sales/demo1
-    #       overwriteData: false
-    #       storageConfig:
-    #         awsRegion: us-east-2
-    #         awsAccessKeyId: <your-access-key-id>
-    #         awsSecretAccessKey: <your-secrets-access-key>
-    #         awsSessionToken: <your-session-token>
-    #         assumeRoleArn: <assume-role-arn>
-    #         assumeRoleSessionName: <session-name>
-    #         assumeRoleSourceIdentity: <source-identity-assume-role>
 sink:
   type: metadata-rest
   config: {}
@@ -136,23 +83,20 @@ workflowConfig:
     authProvider: openmetadata
     securityConfig:
       jwtToken: "your-jwt-token"
-
 ```
 
-<Tip>
+The YAML has the following notable keys:
 
-Note that we do **NOT pass the Service Name** in this yaml file, unlike your typical profiler workflow
-
-</Tip>
-
+- **serviceName** (required): The name of the database service in OpenMetadata. It must match the service name used for metadata ingestion. If it's missing, the workflow fails at start with `serviceName must be provided in the source configuration`. If no service has that name, it fails with ``Service name `<name>` does not exist``.
+- **sampleDataStorageConfig**: Not supported since OpenMetadata 2.1. A YAML that still has this key fails validation with an `Extra parameter` error. Remove it, and store sample data in OpenMetadata instead.
 
 ## 2. Run the Workflow
 
 ### Run the Workflow with the CLI
 
-One option to running the workflow externally is by leveraging the `metadata` CLI.
+One option for running the workflow externally is the `metadata` CLI.
 
-After saving the YAML config, we will run the command:
+After saving the YAML config, run the command:
 
 ```
 metadata profile -c <path-to-yaml>
@@ -160,9 +104,11 @@ metadata profile -c <path-to-yaml>
 
 ### Run the Workflow from Python using the SDK
 
-If you'd rather have a Python script taking care of the execution, you can use:
+If you'd rather have a Python script taking care of the execution, use:
 
 ```python
+import yaml
+
 from metadata.workflow.profiler import ProfilerWorkflow
 from metadata.workflow.workflow_output_handler import print_status
 

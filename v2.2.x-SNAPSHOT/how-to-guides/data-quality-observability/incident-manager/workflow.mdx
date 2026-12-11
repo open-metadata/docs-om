@@ -150,6 +150,25 @@ Once an incident has been resolved, it can be officially closed. Ensure to descr
 
 <img src="/public/images/how-to-guides/observability/incident-manager-4.png" alt="Incident Resolution" />
 
+### Resolve Incidents Automatically When a Test Passes
+
+In OpenMetadata 2.0, a test case can resolve its own open incident. When `autoCloseIncident` is `true` and a later run of the test case passes, OpenMetadata resolves the open incident without anyone updating it. The resolved incident shows **AutoResolved** as its comment and the governance bot as the user who resolved it. OpenMetadata sets no **Reason**.
+
+`autoCloseIncident` is `false` by default and is set per test case. There's no setting for it in the OpenMetadata UI, and the create test case request doesn't accept it. Turn it on with the API:
+
+```bash
+curl -X PATCH "{base_url}/api/v1/dataQuality/testCases/{id}" \
+  -H "Authorization: Bearer {access_token}" \
+  -H "Content-Type: application/json-patch+json" \
+  -d '[
+    {"op": "add", "path": "/autoCloseIncident", "value": true}
+  ]'
+```
+
+Replace `{id}` with the test case ID. To get the ID from a test case's fully qualified name, call `GET /api/v1/dataQuality/testCases/name/{fqn}`. To turn auto-resolve off, send the same request with `"value": false`.
+
+In OpenMetadata 2.1, only the newest result of the test case resolves the incident. A passing result with an older timestamp, such as a backfilled run, leaves the incident open.
+
 ## Incident Activities
 
 Each incident includes a detailed timeline where all relevant information is consolidated. This timeline provides a comprehensive view of the incident's lifecycle, including key events, RCA documentation, and closure updates.
@@ -165,7 +184,7 @@ Each incident includes a detailed timeline where all relevant information is con
 
 To receive notifications when an incident is created, updated, commented on, or assigned, configure an alert with **Source = Task**.
 
-Incidents in OpenMetadata are Task threads with task type `RequestTestCaseFailureResolution`. Alert sources are matched by thread type, not task type — so if you configure an alert with Source = **Conversation**, it will never fire for incidents.
+Incidents in OpenMetadata are tasks in the `Incident` category. Alerts match the source by entity type, so an alert with **Source** set to **Conversation** never fires for incidents.
 
 ### Steps to Create an Incident Alert
 
