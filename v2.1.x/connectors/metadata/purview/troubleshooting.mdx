@@ -1,0 +1,67 @@
+---
+title: Microsoft Purview Connector Troubleshooting | OpenMetadata Support
+description: "Troubleshoot the Microsoft Purview connector in OpenMetadata: sign-in and role errors, missing Unified Catalog, unmatched assets, and owners that aren't assigned."
+sidebarTitle: Troubleshooting
+---
+
+import Troubleshooting from '/snippets/v2.1.x/connectors/troubleshooting.mdx'
+
+<Troubleshooting />
+
+## Microsoft Purview Issues
+
+### Nothing Was Written to OpenMetadata
+
+**Dry Run** is on by default. A dry run reports what the connector would migrate without writing anything. Edit the service connection, turn off **Dry Run**, and run the agent again. In YAML, set `dryRun: false`.
+
+### Test Connection Fails with an Entra ID Error
+
+The connector couldn't sign in as the service principal. Check that:
+
+- **Entra Tenant ID** and **Entra Application Client ID** belong to the same app registration.
+- **Client Secret** holds the secret value, not the secret ID, and the secret hasn't expired.
+- For certificate authentication, the certificate is the one uploaded to the app registration, the private key belongs to it, and **Private Key Passphrase** is set when the key is encrypted.
+
+The error message includes the reason Microsoft Entra ID returned.
+
+### Test Connection Fails on the Data Map
+
+The app registration can't read the Purview Data Map. Grant it the **Data Reader** role on the root collection of the Purview Data Map.
+
+If you don't need anything from the Data Map, turn off **Enable Classic Catalog** instead.
+
+### Test Connection Fails on the Unified Catalog
+
+Either the app registration has no Unified Catalog reader role, or the Purview account has no Unified Catalog. Accounts created after Microsoft retired Purview data governance don't get one.
+
+Grant the app registration a Unified Catalog reader role, or turn off **Enable Unified Catalog** to migrate from the Data Map only.
+
+### A Part of Purview Was Skipped During the Run
+
+When the app registration can't reach one Purview API, for example because a role is missing, the connector skips that part with one warning and continues with the rest. Check the run's warnings for the part that was skipped, grant the missing role, and run the agent again.
+
+### Assets Are Reported as Unmatched
+
+The connector writes only to assets that already exist in OpenMetadata, and it doesn't guess. A Purview asset is reported and skipped when no OpenMetadata service fits it, or when more than one does. To fix it:
+
+- Ingest the source with its native OpenMetadata connector if it isn't in OpenMetadata yet.
+- If two OpenMetadata services point at the same source, list the right one in **Target Services**.
+- If Purview names the source differently from the service connection, for example through an alias, set **Purview Server** on that target service. A private-endpoint name already matches its public name. Copy the value from the start of one of the source's asset qualified names in Purview.
+- If the Purview type isn't one the connector matches on its own, add an **Advanced Asset Mapping** for it.
+
+An advanced mapping for a Purview type replaces the built-in matching for that type, even when the rule matches nothing. If assets of a built-in type stop matching after you add a rule, check the rule's pattern and template.
+
+### Owners Aren't Assigned
+
+The connector matches Purview owners and experts to existing OpenMetadata users and teams by SCIM `externalId`, then by exact email or user principal name. It never creates users or teams.
+
+- Provision the missing users and teams through SSO or SCIM, then run the agent again.
+- If OpenMetadata has more users plus teams than **Identity Limit** (default `100000`), the connector can't index them all. It then assigns no owners for that run, because owners from a partial list could be wrong. Raise **Identity Limit**.
+
+### Glossary Term Status Doesn't Match Purview
+
+OpenMetadata's glossary approval workflow owns the status of a glossary term, so the connector doesn't change it. When a term's Purview status differs from its OpenMetadata status, the connector reports the term for manual review.
+
+### Some Items Are Reported for Manual Review
+
+The connector reports an item instead of writing a guess when it has no safe OpenMetadata equivalent. Examples include Purview roles other than domain owners and stewards, objectives (OKRs), freshness and data type quality rules, and two Purview items that would land on the same OpenMetadata name. Review these items in the run's warnings and add them in OpenMetadata by hand where needed.

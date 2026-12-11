@@ -1,0 +1,235 @@
+---
+title: Microsoft Purview Connector | OpenMetadata Metadata Integration
+description: Migrate curated metadata from Microsoft Purview to existing OpenMetadata assets, including descriptions, owners, glossaries, domains, data products, and lineage.
+sidebarTitle: Overview
+---
+import { ConnectorDetailsHeader } from '/snippets/components/ConnectorDetailsHeader/ConnectorDetailsHeader.jsx'
+import ExternalIngestionDeployment from '/snippets/v2.1.x/connectors/external-ingestion-deployment.mdx'
+
+<ConnectorDetailsHeader
+icon='/public/images/connectors/azuresql.webp'
+name="Microsoft Purview"
+stage="BETA"
+availableFeatures={["Descriptions", "Owners", "Tags", "Glossaries", "Domains", "Data Products", "Lineage", "Data Quality", "Data Contracts", "Custom Properties"]}
+unavailableFeatures={[]} />
+
+The Microsoft Purview connector moves the metadata your teams curated in Purview onto assets that already exist in OpenMetadata. It migrates descriptions, owners and experts, classifications, glossaries, domains, data products, lineage drawn in Purview, data quality rules, data contracts, and custom attributes.
+
+The connector is a one-way migration tool, not a two-way sync. It never creates tables, dashboards, pipelines, users, or teams. Use your native connectors to ingest the assets themselves, then run this connector to add the curated metadata to them.
+
+<Note>
+**Dry Run** is on by default. A dry run reads Purview, matches assets, and reports what it would write, but writes nothing to OpenMetadata. Review the report, then turn off **Dry Run** to migrate.
+</Note>
+
+Configure and schedule the Purview migration from the OpenMetadata UI:
+- [Requirements](#requirements)
+- [What the Connector Migrates](#what-the-connector-migrates)
+- [How Purview Assets Match OpenMetadata Assets](#how-purview-assets-match-openmetadata-assets)
+- [Metadata Ingestion](#metadata-ingestion)
+- [Troubleshooting](/v2.1.x/connectors/metadata/purview/troubleshooting)
+
+<ExternalIngestionDeployment />
+
+## Requirements
+
+### Ingest Assets and Users First
+
+The connector only adds metadata to assets and people that OpenMetadata already knows. Before you run it:
+
+1. Ingest every source that Purview scans, such as Azure SQL, Snowflake, or Power BI, with its native OpenMetadata connector. A Purview asset that has no matching OpenMetadata asset is reported and skipped.
+2. Provision your Microsoft Entra ID users and teams in OpenMetadata through SSO or SCIM. Purview owners and experts are matched to existing users and teams by SCIM `externalId`, then by exact email or user principal name. The connector never creates users or teams.
+
+### Microsoft Entra ID App Registration
+
+The connector signs in as a Microsoft Entra ID service principal. Create an app registration and give it one of the following credentials:
+
+- A **client secret**.
+- An **X.509 certificate** uploaded to the app registration, with its private key.
+
+Note the **Directory (tenant) ID** and the **Application (client) ID** of the app registration.
+
+### Purview Roles
+
+Grant the app registration the following Purview roles:
+
+| Role | Where | Needed for |
+| :--- | :--- | :--- |
+| **Data Reader** | Root collection of the Purview Data Map | Classic glossaries, curated metadata on assets, type definitions, and lineage. |
+| A Unified Catalog reader role | Unified Catalog | Governance domains, data products, Unified Catalog glossary terms, critical data elements, and data quality rules. |
+
+If your Purview account has no Unified Catalog, or you don't want to grant a Unified Catalog role, turn off **Enable Unified Catalog**. The connector then migrates from the Data Map only.
+
+## What the Connector Migrates
+
+Purview values go into the matching native OpenMetadata fields wherever one exists. When a mapping loses information, the connector also keeps the raw Purview value as a custom property.
+
+| Purview | OpenMetadata |
+| :--- | :--- |
+| User descriptions on assets and columns | Asset and column descriptions |
+| Owners and stewards on assets, glossaries, and terms | Owners |
+| Experts on assets, glossaries, and terms | **Experts** custom property (`purviewExperts`) |
+| Classifications and labels | Tags under the classification set in **Classification Name** (default `Purview`) |
+| Classic glossaries and terms | Glossaries and glossary terms, including term relations, synonyms, and references |
+| Unified Catalog governance domains | Domains, with owner role members as owners and steward role members as experts |
+| Unified Catalog data products | Data products, with their type and status |
+| Unified Catalog glossary terms | Glossary terms |
+| Critical data elements | Terms in a `Purview Critical Data Elements - <domain>` glossary, tagged on the columns each element groups |
+| Lineage that exists only in Purview | Lineage edges with source `Manual`, including column lineage |
+| Data quality rules on data product assets | Test cases on the matching tables |
+| Data product terms of use and access policies | Data contracts |
+| Endorsed data products and tables | `Certification.Gold` certification |
+| Custom and business metadata attributes | Custom properties |
+
+The connector doesn't migrate:
+
+- Physical metadata such as tables, columns, data types, scans, or usage. Your native connectors own this metadata.
+- Lineage that Purview scanners produced. Your native connectors produce this lineage again.
+- Data quality scores and failed-row results. OpenMetadata computes its own results when the test cases run.
+- Glossary term status. OpenMetadata's glossary approval workflow owns term status, so differences are reported for manual review.
+- Purview roles other than domain owners and stewards, and objectives (OKRs). These are reported for manual follow-up.
+
+### Merge and Overwrite Behavior
+
+- Owners, experts, tags, glossary terms, and other lists are merged with the values already in OpenMetadata.
+- Descriptions, display names, and certifications that already exist in OpenMetadata are kept unless you turn on **Overwrite Metadata**.
+- A data contract that already exists in OpenMetadata is left unchanged.
+- When an item fails, the connector reports it and moves on to the next one.
+
+## How Purview Assets Match OpenMetadata Assets
+
+The connector matches each Purview asset to an existing OpenMetadata asset. It doesn't guess: an asset that matches no OpenMetadata asset, or more than one, is reported and skipped.
+
+Matching works in this order:
+
+1. **Advanced Asset Mappings.** If you define a regular-expression rule for a Purview type, that rule alone decides matches for the type.
+2. **Built-in types.** The connector reads these Purview types from their qualified names without any rules:
+   - Tables, views, and columns from the SQL Server family (Azure SQL Database, Azure SQL Managed Instance, Azure Synapse, dedicated SQL pools, and on-premises SQL Server), Amazon Redshift, Snowflake, Databricks Unity Catalog, PostgreSQL, MySQL, Oracle, SAP HANA, and Google BigQuery
+   - Power BI reports, dashboards, and datasets
+   - Azure Data Factory pipelines
+   - Azure Data Lake Storage Gen2 file systems and Azure Blob Storage containers
+3. **Target Services.** For a built-in type, the connector picks the OpenMetadata service whose connection names the same source as the Purview asset. It compares the host in `hostPort`, the Snowflake account, the Data Factory name, or the storage account, and ignores scheme, port, case, and private-endpoint labels.
+
+If each source in Purview has exactly one OpenMetadata service, you don't need to configure **Target Services**. List services when:
+
+- Two OpenMetadata services point at the same source. List the one the connector should use.
+- Purview names a source differently from the service connection, for example through an alias. Set **Purview Server** on that service. A private-endpoint name such as `myserver.privatelink.database.windows.net` already matches its public name, so it doesn't need **Purview Server**.
+- Purview names carry nothing that a connection holds, such as a Databricks metastore, a BigQuery project, or Power BI. These assets fit any service of their type, so list the right service and set its **Purview Server** if more than one exists.
+
+For any other Purview type, add an **Advanced Asset Mapping**.
+
+## Metadata Ingestion
+
+### Step 1: Add New Service
+
+In the left navigation bar, select **Connections** and then click **Add New Service**.
+
+<img src="/public/images/v2.1.x/connectors/metadata-ingestion/add-new-service.png" alt="Connections page with Add New Service button highlighted" />
+
+### Step 2: Select a Service and Connector
+
+From the service type dropdown, select **Metadata Services**, then click the **Purview** connector tile.
+
+### Step 3: Add Service Name and Description
+
+- Enter a unique, descriptive **Service Name**, for example `purview_migration`.
+- **Description** (Optional): Enter a description for the service.
+
+<Note>
+The service name can't be changed after it's set.
+</Note>
+
+### Step 4: Configure Connection Options
+
+#### Enter Connection Details
+
+The right-hand panel in the UI displays inline help for each field.
+
+**Connection**
+
+- **Purview Account Name**: The Purview account name, as in `https://<accountName>.purview.azure.com`.
+- **Entra Tenant ID**: The Microsoft Entra ID tenant of the app registration.
+- **Entra Application Client ID**: The application (client) ID of the app registration.
+- **Entra Service Principal Credential**: Select one of the following:
+    - **Client Secret Authentication**
+        - **Client Secret**: The client secret value from the app registration's **Certificates & secrets** page. Use the secret value, not the secret ID.
+    - **Certificate Authentication**
+        - **Certificate**: The PEM-encoded X.509 certificate uploaded to the app registration. It may be followed by its issuing certificate chain.
+        - **Private Key**: The PEM-encoded private key of the certificate, as PKCS#8 or PKCS#1. You can supply one PEM file that holds both the key and the certificate in both fields.
+        - **Private Key Passphrase**: The passphrase of an encrypted private key. Leave empty when the key isn't encrypted.
+
+**Catalogs**
+
+- **Enable Classic Catalog**: Read the Purview Data Map, including classic glossaries, curated metadata on assets, and lineage. On by default.
+- **Enable Unified Catalog**: Read the Unified Catalog, including domains, data products, terms, critical data elements, and data quality rules. On by default. Turn it off when the account has no Unified Catalog, or when the app registration has no Unified Catalog reader role.
+
+**Migration Behavior**
+
+- **Dry Run**: On by default. The run reports what it would write without writing anything. Turn it off to migrate.
+- **Overwrite Metadata**: Replace descriptions, display names, certifications, and data product types already set in OpenMetadata. Off by default. Owners, tags, and other lists are always merged.
+
+    <Warning>
+    With **Overwrite Metadata** on, a run replaces values that people set in OpenMetadata with the values from Purview. Run a dry run first and review what the connector would change.
+    </Warning>
+- **Include Legacy Descriptions**: Use a classic asset's `description` when it has no user description. Off by default, because Purview scans can fill `description` from the source. Has no effect when **Include Descriptions** is off.
+- **Classification Name**: The OpenMetadata classification that Purview classifications and labels are created under. Defaults to `Purview`.
+
+**Include Switches**
+
+Each switch leaves out one kind of metadata. All are on by default.
+
+- **Include Descriptions**: Migrate descriptions onto existing assets and their columns. Glossary terms, domains, and data products always keep their description, because OpenMetadata requires one.
+- **Include Owners**: Migrate Purview owners and experts, matched to existing users and teams.
+- **Include Tags**: Migrate Purview classifications and labels as tags.
+- **Include Glossaries**: Migrate Purview glossaries and terms. When off, term assignments on assets are skipped too. Critical data elements still migrate.
+- **Include Lineage**: Migrate lineage that exists only in Purview, between existing assets.
+- **Include Custom Properties**: Migrate Purview custom attributes as custom properties.
+
+**Asset Matching**
+
+- **Target Services** (Optional): The OpenMetadata services holding the assets Purview describes. Leave empty to consider every service. For each service, enter:
+    - **Service**: The name of the OpenMetadata service.
+    - **Purview Server** (Optional): Set only when Purview names this source differently from the service connection, for example through an alias. Copy it from the start of one of the source's asset qualified names in Purview, for example `myserver.database.windows.net`.
+
+**Advanced Config**
+
+- **Advanced Asset Mappings** (Optional): Regular-expression rules for Purview types the connector doesn't match on its own, or to replace how a built-in type matches. Each rule has:
+    - **Purview Type**: The Purview Data Map `entityType` or Unified Catalog `source.assetType`, for example `azure_sql_table`.
+    - **Target Entity**: The OpenMetadata entity type, for example `Table`.
+    - **Service Name**: The OpenMetadata service that holds the target assets.
+    - **Qualified Name Pattern**: A Python regular expression matched against the complete Purview qualified name. Use Python named groups such as `(?P<database>...)` to capture values for the template.
+    - **Target FQN Template**: The fully qualified name of the existing asset, built from the named groups and `{service}`. Defaults to `{service}.{database}.{schema}.{table}`.
+    - **Column Name Group** (Optional): A named group that holds a column name. When set, the rule only updates column descriptions and labels.
+
+**Optional Connection Settings**
+
+- **Authority URI**: The Microsoft Entra ID sign-in authority. Defaults to `https://login.microsoftonline.com/`.
+- **Data Map Endpoint**: Overrides the Data Map endpoint. Defaults to `https://<accountName>.purview.azure.com`.
+- **Unified Catalog Endpoint**: Defaults to `https://api.purview-service.microsoft.com`.
+- **Identity Limit**: The maximum number of existing OpenMetadata users plus teams indexed for owner matching. Defaults to `100000`.
+- **Page Size**, **Request Timeout Seconds**, **Max Retries**: Paging and retry settings for Purview API calls. Default to `100`, `60`, and `5`.
+
+#### Test Connection
+
+Once the credentials have been added, click **Test Connection** and **Save** the changes.
+
+The test signs in to Microsoft Entra ID, then reads one record from each enabled catalog. If it fails, the error explains which role is missing. For more information, see [Microsoft Purview connector troubleshooting](/v2.1.x/connectors/metadata/purview/troubleshooting).
+
+<img src="/public/images/connectors/test-connection.png" alt="Test Connection" />
+
+### Step 5: Create and Deploy
+
+Click **Create & Deploy** to deploy the agent and start the first run. With **Dry Run** on, this first run only reports what the connector would migrate.
+
+To view the results, go to **Connections**, select your service, and open the **Agents** tab. The run's logs end with a migration summary, and the run status lists a warning for each asset that didn't match and each item reported for manual review.
+
+### Step 6: Run the Migration
+
+1. Review the dry-run report. Fix unmatched assets with **Target Services** or **Advanced Asset Mappings**, and ingest any missing assets or users.
+2. Edit the service connection and turn off **Dry Run**.
+3. Run the agent again.
+
+<Warning>
+A run with **Dry Run** off writes to OpenMetadata. It creates glossaries, glossary terms, domains, data products, tags, custom properties, test cases, and data contracts, and it updates existing assets. Review the dry-run report before you turn off **Dry Run**.
+</Warning>
+
+The connector can run again safely. It merges lists and keeps existing descriptions unless **Overwrite Metadata** is on.
