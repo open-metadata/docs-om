@@ -1,0 +1,253 @@
+---
+title: Run the Microsoft Purview Connector Externally
+description: Use YAML to migrate curated metadata from Microsoft Purview to existing OpenMetadata assets, including glossaries, domains, owners, and lineage.
+sidebarTitle: Run Externally
+mode: "wide"
+---
+import { ConnectorDetailsHeader } from '/snippets/components/ConnectorDetailsHeader/ConnectorDetailsHeader.jsx'
+import WorkflowConfigDef from '/snippets/connectors/yaml/workflow-config-def.mdx'
+import IngestionCli from '/snippets/connectors/yaml/ingestion-cli.mdx'
+import PythonRequirements from '/snippets/v2.1.x/connectors/python-requirements.mdx'
+import ExternalIngestionDeployment from '/snippets/v2.1.x/connectors/external-ingestion-deployment.mdx'
+import WorkflowConfig from '/snippets/connectors/yaml/workflow-config.mdx'
+import { CodePreview, ContentPanel, ContentSection, CodePanel } from '/snippets/components/CodePreview.jsx'
+
+<ConnectorDetailsHeader
+icon='/public/images/connectors/purview.webp'
+name="Microsoft Purview"
+stage="BETA"
+availableFeatures={["Descriptions", "Owners", "Tags", "Glossaries", "Domains", "Data Products", "Lineage", "Data Quality", "Data Contracts", "Custom Properties"]}
+unavailableFeatures={[]} />
+
+This page explains how to run the Microsoft Purview connector externally with a YAML file.
+
+The connector migrates curated metadata from Purview onto assets that already exist in OpenMetadata. It never creates assets, users, or teams. For what it migrates and how it matches assets, see the [Microsoft Purview connector overview](/v2.1.x/connectors/metadata/purview).
+
+<Note>
+`dryRun` defaults to `true`. A dry run reports what the connector would write without writing anything. Set `dryRun: false` to migrate.
+</Note>
+
+- [Requirements](#requirements)
+- [Metadata Ingestion](#metadata-ingestion)
+
+<ExternalIngestionDeployment />
+
+## Requirements
+
+Before you run the connector:
+
+- Ingest the sources that Purview scans with their native OpenMetadata connectors.
+- Provision your Microsoft Entra ID users and teams in OpenMetadata through single sign-on (SSO) or System for Cross-domain Identity Management (SCIM).
+- Create a Microsoft Entra ID app registration with a client secret or a certificate.
+- Grant the app registration the **Data Reader** role on the root collection of the Purview Data Map.
+- Grant the app registration a Unified Catalog reader role, or set `enableUnifiedCatalog: false`.
+
+For more information, see [Microsoft Purview connector requirements](/v2.1.x/connectors/metadata/purview#requirements).
+
+### Python Requirements
+
+<PythonRequirements />
+
+To run the Microsoft Purview ingestion, you will need to install:
+
+```bash
+pip3 install "openmetadata-ingestion[purview]"
+```
+
+## Metadata Ingestion
+
+All connectors are defined as JSON Schemas. For the structure of a Microsoft Purview connection, see the [Microsoft Purview connection JSON Schema](https://github.com/open-metadata/OpenMetadata/blob/main/openmetadata-spec/src/main/resources/json/schema/entity/services/connections/metadata/purviewConnection.json).
+
+To create and run a Metadata Ingestion workflow, create a YAML configuration that connects to the source, processes the entities if needed, and reaches the OpenMetadata server.
+
+The workflow is modeled around the following
+[JSON Schema](https://github.com/open-metadata/OpenMetadata/blob/main/openmetadata-spec/src/main/resources/json/schema/metadataIngestion/workflow.json)
+
+### 1. Define the YAML Config
+
+<CodePreview>
+
+<ContentPanel>
+
+<ContentSection id={1} title="Source Configuration" lines="1-3">
+
+Configure the source type and service name for your Microsoft Purview connector. Set `type` to `Purview`.
+
+</ContentSection>
+
+<ContentSection id={2} title="Purview Account" lines="7-9">
+
+**accountName**: The Purview account name, as in `https://<accountName>.purview.azure.com`.
+
+**tenantId**: The Microsoft Entra ID tenant of the app registration.
+
+**clientId**: The application (client) ID of the app registration.
+
+</ContentSection>
+
+<ContentSection id={3} title="Authentication" lines="10-19">
+
+**authType**: The credential of the Entra ID service principal. Use one of the following:
+
+- **Client secret**: Set `clientSecret` to the secret value from the app registration's **Certificates & secrets** page. Use the secret value, not the secret ID.
+- **Certificate**: Set `certificate` to the PEM-encoded X.509 certificate uploaded to the app registration, and `privateKey` to its PEM-encoded private key (PKCS#8 or PKCS#1). Set `privateKeyPassphrase` only when the private key is encrypted.
+
+</ContentSection>
+
+<ContentSection id={4} title="Catalogs" lines="20-21">
+
+**enableClassicCatalog**: Read the Purview Data Map, including classic glossaries, curated metadata on assets, and lineage. Defaults to `true`.
+
+**enableUnifiedCatalog**: Read the Unified Catalog, including domains, data products, terms, critical data elements, and data quality rules. Defaults to `true`. Set it to `false` when the account has no Unified Catalog, or when the app registration has no Unified Catalog reader role.
+
+</ContentSection>
+
+<ContentSection id={5} title="Migration Behavior" lines="22-25">
+
+**dryRun**: When `true`, the run reads Purview, matches assets, and reports what it would write, without writing anything. Defaults to `true`.
+
+**overwriteMetadata**: Replace descriptions, display names, certifications, and data product types already set in OpenMetadata. Defaults to `false`. Owners, tags, and other lists are always merged.
+
+<Warning>
+With `dryRun: false` and `overwriteMetadata: true`, a run replaces values that people set in OpenMetadata with the values from Purview. Run a dry run first and review what the connector would change.
+</Warning>
+
+**includeLegacyDescriptions**: Use a classic asset's `description` when it has no `userDescription`. Defaults to `false`, because Purview scans can fill `description` from the source.
+
+**classificationName**: The OpenMetadata classification that Purview classifications and labels are created under. Defaults to `Purview`.
+
+</ContentSection>
+
+<ContentSection id={6} title="Include Switches" lines="26-31">
+
+Each switch leaves out one kind of metadata. All default to `true`.
+
+- **includeDescriptions**: Descriptions on existing assets and their columns. Glossary terms, domains, and data products always keep their description.
+- **includeOwners**: Owners and experts, matched to existing users and teams.
+- **includeTags**: Classifications and labels, as tags.
+- **includeGlossaries**: Glossaries and terms. When `false`, term assignments on assets are skipped too.
+- **includeLineage**: Lineage that exists only in Purview, between existing assets.
+- **includeCustomProperties**: Custom attributes, as custom properties.
+
+</ContentSection>
+
+<ContentSection id={7} title="Target Services" lines="32-35">
+
+**targetServices** (Optional): The OpenMetadata services holding the assets Purview describes. Each Purview asset of a built-in type is matched to the listed service whose connection names the same source. Leave empty to consider every service.
+
+- **service**: The name of the OpenMetadata service.
+- **purviewServer** (Optional): Set it only when Purview names this source differently from the service connection, for example through an alias. A private-endpoint name already matches its public name. Copy it from the start of one of the source's asset qualified names in Purview.
+
+</ContentSection>
+
+<ContentSection id={8} title="Advanced Asset Mappings" lines="36-41">
+
+**assetMappings** (Optional): Regular-expression rules for Purview types the connector doesn't match on its own, or to replace how a built-in type matches. A rule for a Purview type decides alone for that type.
+
+- **purviewType**: The Purview Data Map `entityType` or Unified Catalog `source.assetType`.
+- **targetEntity**: The OpenMetadata entity type: `Table`, `Database`, `DatabaseSchema`, `Container`, `Dashboard`, `DashboardDataModel`, `Chart`, `Pipeline`, `Topic`, `MlModel`, `SearchIndex`, `StoredProcedure`, or `APIEndpoint`.
+- **serviceName**: The OpenMetadata service that holds the target assets.
+- **qualifiedNamePattern**: A Python regular expression matched against the complete Purview qualified name. Use named groups such as `(?P<database>...)` for the template values.
+- **targetFqnTemplate**: The fully qualified name of the existing asset. Defaults to `{service}.{database}.{schema}.{table}`.
+- **columnNameGroup** (Optional): A named group that holds a column name. When set, the rule only updates column descriptions and labels.
+
+</ContentSection>
+
+<ContentSection id={9} title="Optional Connection Settings" lines="42-48">
+
+**authorityUri**: The Microsoft Entra ID sign-in authority. Defaults to `https://login.microsoftonline.com/`.
+
+**dataMapEndpoint**: Overrides the Data Map endpoint. Defaults to `https://<accountName>.purview.azure.com`.
+
+**unifiedCatalogEndpoint**: Defaults to `https://api.purview-service.microsoft.com`.
+
+**identityLimit**: The maximum number of existing OpenMetadata users plus teams indexed for owner matching. Defaults to `100000`.
+
+**pageSize**, **requestTimeoutSeconds**, **maxRetries**: Paging and retry settings for Purview API calls. Default to `100`, `60`, and `5`.
+
+</ContentSection>
+
+<ContentSection id={10} title="Source Config" lines="49-51">
+
+Set the source config type to `DatabaseMetadata`. The connector doesn't use filter patterns.
+
+</ContentSection>
+
+<ContentSection id={11} title="Sink Configuration" lines="52-54">
+
+To send the metadata to OpenMetadata, it needs to be specified as `type: metadata-rest`.
+
+</ContentSection>
+
+<ContentSection id={12} title="Workflow Configuration" lines="55-70">
+
+<WorkflowConfigDef />
+
+</ContentSection>
+
+</ContentPanel>
+
+<CodePanel fileName="purview_config.yaml">
+
+```yaml
+source:
+  type: Purview
+  serviceName: purview_migration
+  serviceConnection:
+    config:
+      type: Purview
+      accountName: <purview-account-name>
+      tenantId: <tenant-id>
+      clientId: <client-id>
+      authType:
+        clientSecret: <client-secret>
+        # For certificate authentication, use these fields instead:
+        # certificate: |
+        #   -----BEGIN CERTIFICATE-----
+        #   ...
+        # privateKey: |
+        #   -----BEGIN PRIVATE KEY-----
+        #   ...
+        # privateKeyPassphrase: <passphrase>
+      enableClassicCatalog: true
+      enableUnifiedCatalog: true
+      dryRun: true
+      overwriteMetadata: false
+      includeLegacyDescriptions: false
+      # classificationName: Purview
+      includeDescriptions: true
+      includeOwners: true
+      includeTags: true
+      includeGlossaries: true
+      includeLineage: true
+      includeCustomProperties: true
+      # targetServices:
+      #   - service: production_sql
+      #     purviewServer: myserver.database.windows.net
+      #   - service: analytics_snowflake
+      # assetMappings:
+      #   - purviewType: azure_sql_table
+      #     targetEntity: Table
+      #     serviceName: production_sql
+      #     qualifiedNamePattern: "mssql://[^/]+/(?P<database>[^/]+)/(?P<schema>[^/]+)/(?P<table>[^/#]+)"
+      #     targetFqnTemplate: "{service}.{database}.{schema}.{table}"
+      # authorityUri: https://login.microsoftonline.com/
+      # dataMapEndpoint: https://<purview-account-name>.purview.azure.com
+      # unifiedCatalogEndpoint: https://api.purview-service.microsoft.com
+      # identityLimit: 100000
+      # pageSize: 100
+      # requestTimeoutSeconds: 60
+      # maxRetries: 5
+  sourceConfig:
+    config:
+      type: DatabaseMetadata
+sink:
+  type: metadata-rest
+  config: {}
+```
+
+<WorkflowConfig />
+</CodePanel>
+</CodePreview>
+
+<IngestionCli />
