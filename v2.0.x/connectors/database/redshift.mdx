@@ -144,6 +144,41 @@ The connector automatically detects whether your Redshift endpoint is Provisione
 
 OpenMetadata refreshes the temporary credentials automatically during long ingestion runs.
 
+## Using Redshift with dbt
+
+Use the Redshift connector for the warehouse metadata, and add the [dbt integration](/v2.0.x/connectors/database/dbt) for what your dbt project describes. Each source adds different details:
+
+- **Redshift connector**: table and column metadata, lineage (from view definitions, query logs, and stored procedures), usage, profiling, and OpenMetadata data quality tests.
+- **dbt integration**: lineage between dbt models, model descriptions, tags, owners, and dbt test results.
+
+### dbt Queries Are Skipped by Redshift Lineage and Usage
+
+The Redshift lineage and usage workflows skip every query that starts with dbt's default query comment, `/* {"app": "dbt", ...} */`. Stored procedure lineage skips them too. As a result:
+
+- Tables built by dbt table and incremental models get no lineage from the Redshift query log. Run the dbt workflow to get their lineage.
+- dbt view models also get lineage from their view definitions, through the Redshift lineage workflow's **Process View Lineage** option (on by default).
+- Keep the Redshift lineage workflow running to capture SQL that runs outside dbt.
+
+If your dbt project sets a custom `query-comment`, or adds the comment at the end of each query with `append: true`, its queries don't start with the default comment, so Redshift doesn't skip them.
+
+### Set Up Redshift and dbt in Order
+
+1. Run Redshift metadata ingestion, so the tables exist in OpenMetadata.
+2. Run the Redshift lineage and usage workflows.
+3. Add the dbt workflow to the same Redshift service. dbt adds its details to tables that are already in OpenMetadata, and skips models whose table OpenMetadata doesn't have.
+
+Before you add the dbt workflow, check its prerequisites:
+
+- `manifest.json` is required, and it must include each model's compiled SQL (`compiled_code`). A model without compiled SQL gets no lineage. For more information, see [dbt Lineage](/v2.0.x/connectors/database/dbt#2-dbt-lineage).
+- `catalog.json` and `run_results.json` are recommended. dbt test results need `run_results.json`.
+- With dbt Core, store the artifacts where the ingestion can read them, such as Amazon S3. For more information, see [dbt Core Artifact Storage](/v2.0.x/connectors/database/dbt#dbt-core-artifact-storage).
+- By default, dbt descriptions don't overwrite descriptions that already exist in OpenMetadata. To change this, see [Ingest Descriptions from dbt](/v2.0.x/connectors/database/dbt/ingest-dbt-descriptions).
+
+### What Limits Lineage Completeness
+
+- **dbt lineage**: it's only as complete as `manifest.json`.
+- **Redshift lineage**: it reads only the queries inside the **Query Log Duration** window (default 1 day), up to the **Result Limit** (default 1,000 queries). A query that OpenMetadata can't parse within the **Parsing Timeout Limit** (default 300 seconds) adds no lineage.
+
 ## Datashare Databases
 
 On a consumer cluster, OpenMetadata also ingests databases created from a datashare. The connector identifies these non-local databases and reads their schemas, tables, columns, and descriptions through Redshift's cross-database catalog views. No additional configuration is required.
