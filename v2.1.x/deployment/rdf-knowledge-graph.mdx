@@ -228,6 +228,46 @@ environment:
   RDF_DATASET: "openmetadata"
 ```
 
+### Fuseki Image and Storage
+
+Since OpenMetadata 2.1, the Docker Compose files run the published `openmetadata/fuseki` image. It keeps its datasets, configuration, and `shiro.ini` in the `fuseki-store` volume, mounted at `/fuseki`.
+
+- **Admin password**: The image needs `ADMIN_PASSWORD`. The compose files set it from `FUSEKI_ADMIN_PASSWORD`, which defaults to `admin`, and OpenMetadata connects as `admin` with the same value. Set `FUSEKI_ADMIN_PASSWORD` before you start the stack to change it.
+- **Reads need a password**: Anonymous `/sparql` and `/query` reads return `401`.
+- **Datasets**: The image creates the `openmetadata`, `openmetadata_a`, and `openmetadata_b` datasets.
+- **Release assets**: The `docker-compose.yml` attached to a release doesn't include Fuseki. Use the compose files from the `docker/docker-compose-quickstart` folder of the repository, as shown above.
+
+### Move Data from an Earlier Fuseki Volume
+
+Compose files from OpenMetadata 2.0.0 through 2.1.0-rc1 used a different Fuseki image that stored data in the `fuseki-tdb2-data` volume at `/fuseki-data`. Those files don't start the new image. It exits with `Set ADMIN_PASSWORD, or FUSEKI_MANAGE_SHIRO=false with your own shiro.ini`.
+
+<Warning>
+Don't mount the old volume at `/fuseki`. The image starts with empty datasets instead of failing.
+</Warning>
+
+To keep your existing RDF data:
+
+1. Count the triples in the old store, so you can compare later:
+
+    ```sparql
+    SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }
+    ```
+
+    Run the query against `http://localhost:3030/openmetadata/sparql`.
+2. Stop the stack, then copy the three datasets from the old volume to the new one:
+
+    ```bash
+    docker run --rm --user 0 --entrypoint sh \
+      -v <old-volume>:/old:ro -v <new-volume>:/fuseki openmetadata/fuseki:6.2.0-91a23ac \
+      -c 'mkdir -p /fuseki/databases \
+          && cp -a /old/openmetadata /old/openmetadata_a /old/openmetadata_b /fuseki/databases/ \
+          && chown -R 1000:0 /fuseki'
+    ```
+
+3. Start the stack with the 2.1 compose files, and run the count query again.
+
+Instead of copying, you can start with empty datasets and rebuild them by running the RDF indexing application with `recreateIndex: true`. For more information, see [Running the Initial Index](#running-the-initial-index).
+
 ## Kubernetes Deployment
 
 The official OpenMetadata Helm charts can deploy Fuseki for you as an optional add-on. You then tell OpenMetadata where to find it using a dedicated `rdf` section in the chart's values file, rather than the generic `extraEnvs` list used for other settings.
