@@ -1,0 +1,121 @@
+---
+title: Change Requests
+description: List, read, preview, withdraw, override, and cancel change requests for approval-gated edits with the OpenMetadata REST API.
+sidebarTitle: Change Requests
+canonical: "https://docs.open-metadata.org/v2.1.x/api-reference/governance/change-requests"
+---
+
+# Change Requests
+
+A change request is an edit to an approval-gated field of a published asset. It waits for review, or has finished review. The `/v1/changeRequests` endpoints are available since OpenMetadata 2.1. For how approval-gated edits work, see [Approval-Gated Changes](/v2.2.x-SNAPSHOT/how-to-guides/data-governance/approval-gated-changes).
+
+You can't approve or reject a change request with these endpoints. Reviewers decide through the change request's review task.
+
+## Endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/v1/changeRequests` | List change requests for an asset or a requester. |
+| `GET` | `/v1/changeRequests/{id}` | Read one change request. |
+| `GET` | `/v1/changeRequests/{id}/revisions` | List the revisions of a change request, oldest first. |
+| `GET` | `/v1/changeRequests/{id}/decisions` | List the approval decisions. |
+| `GET` | `/v1/changeRequests/{id}/events` | List the lifecycle events. |
+| `POST` | `/v1/changeRequests/preview/{entityType}/{id}` | Check whether an edit would need approval. |
+| `POST` | `/v1/changeRequests/{id}/withdraw` | Withdraw your own change request. |
+| `POST` | `/v1/changeRequests/{id}/override` | Admins only. Publish a pending change without review. |
+| `POST` | `/v1/changeRequests/{id}/cancel` | Admins only. Cancel a change request. |
+
+## List Change Requests
+
+`GET /v1/changeRequests` returns change requests newest first. Provide at least one of `entityId` and `requestedBy`.
+
+<ParamField query="entityId" type="string">
+  UUID of the asset. You must be able to view the asset. Admins, owners, and reviewers see every change request for it. Other users see their own requests and the ones whose review task they can resolve.
+</ParamField>
+
+<ParamField query="requestedBy" type="string">
+  Name of the user who made the requests. You can only list your own requests unless you're an admin.
+</ParamField>
+
+<ParamField query="limit" type="integer">
+  Maximum number of results to return, from 1 to 500. The default is 50.
+</ParamField>
+
+<RequestExample dropdown>
+```bash GET /v1/changeRequests
+curl "{base_url}/api/v1/changeRequests?entityId={entity_id}&limit=50" \
+  -H "Authorization: Bearer {access_token}"
+```
+</RequestExample>
+
+## Change Request Fields
+
+| Field | Description |
+|---|---|
+| `id` | UUID of the change request. |
+| `entityType`, `entityId`, `entityFullyQualifiedName` | The asset being changed. |
+| `requestedBy` | The user who made the change. |
+| `status` | `Pending`, `Approved`, `Applied`, `Rejected`, `Conflicted`, `Withdrawn`, `Cancelled`, or `Superseded`. |
+| `origin` | `Intercepted` when OpenMetadata held an ordinary edit, or `Explicit`. |
+| `activeRevisionNumber` | The current revision. Pass it as `expectedRevision` when you withdraw or override. |
+| `taskId` | The review task. |
+| `deliveryStatus` | `Pending`, `Delivering`, `Delivered`, or `AttentionRequired`. |
+| `statusReason` | Why the change request has its status. |
+| `createdAt`, `updatedAt` | When it was created and last changed. |
+
+## Preview an Edit
+
+`POST /v1/changeRequests/preview/{entityType}/{id}` takes the same JSON Patch body as the asset's `PATCH` request, with the `application/json-patch+json` content type. It doesn't change the asset. The response says whether the edit needs approval:
+
+- `requiresApproval`: `true` when the edit would become a change request.
+- `workflowDefinitionId`: The workflow that would review it.
+- `ops`: The patch operations.
+
+It returns `403` if you can't make the edit, and `404` if the asset doesn't exist.
+
+## Withdraw a Change Request
+
+`POST /v1/changeRequests/{id}/withdraw` withdraws your own pending change request.
+
+<ParamField body="expectedRevision" type="integer" required>
+  The change request's current revision number.
+</ParamField>
+
+<ParamField body="reason" type="string">
+  Why you're withdrawing it. Defaults to `Withdrawn by the requester`.
+</ParamField>
+
+<RequestExample dropdown>
+```bash POST /v1/changeRequests/{id}/withdraw
+curl -X POST "{base_url}/api/v1/changeRequests/{id}/withdraw" \
+  -H "Authorization: Bearer {access_token}" \
+  -H "Content-Type: application/json" \
+  -d '{"expectedRevision": 1, "reason": "No longer needed"}'
+```
+</RequestExample>
+
+## Override a Change Request
+
+Admins only. `POST /v1/changeRequests/{id}/override` publishes a pending change without review. An admin can't override their own change request.
+
+<ParamField body="expectedRevision" type="integer" required>
+  The change request's current revision number.
+</ParamField>
+
+<ParamField body="reason" type="string" required>
+  Why review is being bypassed.
+</ParamField>
+
+## Cancel a Change Request
+
+Admins only. `POST /v1/changeRequests/{id}/cancel` cancels a change request. It has no body. The reason is recorded as `Cancelled by <admin>`.
+
+## Error Handling
+
+| Code | Description |
+|------|-------------|
+| `400` | `Filter change requests by entityId or requestedBy`: the list call had neither filter. |
+| `401` | Invalid or missing authentication token. |
+| `403` | You can't view or act on this change request. For example, `You can only list your own change requests`, `Only the requester can withdraw this change request`, or `An administrator cannot override their own change request`. |
+| `404` | `Change request <id> not found`. |
+| `409` | The change request moved to another status or revision, so it wasn't withdrawn or overridden. Read it again and retry with the current `activeRevisionNumber`. |
