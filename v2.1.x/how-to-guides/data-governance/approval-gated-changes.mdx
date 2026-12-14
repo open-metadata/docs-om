@@ -27,7 +27,7 @@ The following rules apply to an Enforce workflow:
 - **Existing assets only**: OpenMetadata holds edits to existing assets. It does not hold the creation of an asset.
 - **Whole edit**: If one edit touches any watched field, OpenMetadata holds the whole edit. If one edit touches fields that two different workflows govern, OpenMetadata rejects it. Submit the changes separately.
 - **Bots**: OpenMetadata never holds edits made by bots.
-- **Admins**: Admins are held to the same rules as other users.
+- **Admins**: An admin's own edits are held like anyone else's. An admin can publish another user's pending change without review through the API, but can't do this for their own change. OpenMetadata closes the review task with the comment `Published by <admin> without review: <reason>`. If the change conflicts with the current version of the asset, it isn't published, and OpenMetadata adds a comment to the task instead.
 - **Requester**: The person who made the edit cannot approve or reject their own change request, even if they are an admin.
 - **No reviewer**: If nobody can review a change because the asset has no reviewers, no owners, and no other admins, OpenMetadata approves the change automatically.
 
@@ -95,3 +95,4 @@ When an Enforce workflow holds a write, the API does not apply it.
 - **Move a glossary term**: `PUT /v1/glossaryTerms/{id}/moveAsync` returns `202` with the `X-OpenMetadata-Pending-Change` header and no `jobId` when a workflow holds the move. A move that nothing holds returns `202` with a `jobId` and runs as a background job. A request without a parent returns `400`.
 - **Bulk writes**: Responses include the `X-OpenMetadata-Pending-Change-Count` header. The status is `202` only when the request held something and applied nothing. Otherwise, it is `200`.
 - **List change requests**: Use `GET /v1/changeRequests` to list the change requests for an asset or a requester.
+- **Publish without review**: Admins only. `POST /v1/changeRequests/{id}/override` publishes a pending change without review. The body needs `expectedRevision` and `reason`. It returns `403` when the caller isn't an admin or is the requester, and `409` when the revision moved or the request isn't open.
