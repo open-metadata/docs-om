@@ -109,6 +109,17 @@ OpenMetadata sets the table type from what Unity Catalog reports for each table:
 - **Iceberg**: A table whose securable kind contains `ICEBERG` but not `UNIFORM_ICEBERG` gets the `Iceberg` table type, including external tables.
 - **Delta Lake**: A table with the `DELTA` data source format gets the `DeltaLake` table type, including external tables.
 
+## What Lineage and Usage Capture for Notebooks and Dashboards
+
+OpenMetadata builds Unity Catalog lineage from the Databricks lineage system tables (`system.access.table_lineage` and `system.access.column_lineage`) and usage from `system.query.history`. The Unity Catalog connector doesn't ingest notebooks, jobs, or dashboards as assets, so they don't appear as nodes in the lineage graph.
+
+- **Lineage from notebooks and jobs**: OpenMetadata captures table-level and column-level lineage for the tables a notebook or job writes. The notebook or job itself isn't a lineage node. For example, a notebook that reads `table_b` and writes `table_a` shows an edge from `table_b` to `table_a`, with nothing that points to the notebook.
+- **Read-only consumers**: dashboards and notebooks that only query tables don't write a table, so they create no lineage edge and don't appear as downstream assets.
+- **Usage from dashboards and serverless notebooks**: their queries count toward the usage of the tables they read. OpenMetadata attributes the usage to the table and to the user who ran the query, not to the dashboard or notebook that sent it.
+- **Usage from classic clusters**: Databricks documents `system.query.history` for queries that run on SQL warehouses, serverless compute for notebooks and jobs, and Lakeflow pipelines. Classic all-purpose clusters aren't on that list, so don't expect usage from notebooks that run on them.
+
+To catalog Databricks Jobs and Delta Live Tables (DLT) pipelines as Pipeline assets, add the [Databricks Pipeline](/v2.2.x-SNAPSHOT/connectors/pipeline/databricks-pipeline) connector. Notebooks that run interactively, outside a job, don't appear there either.
+
 ## Metadata Ingestion
 
 To ingest metadata from Unity Catalog, you need to create a service connection. The service connects Unity Catalog with OpenMetadata. Once you create a service, OpenMetadata automatically starts ingesting metadata.
@@ -205,7 +216,7 @@ Each section provides the following controls:
 - **Scan Mode**: You can choose between the following scan modes:
     - **Scan all**: Ingests every asset of that type the connector can access. This is the default.
     - **Only specific**: Enables include rules so only assets matching at least one rule are ingested.
-- **Exclude system toggle**: Use this toggle to automatically filter out system-reserved names defined by the connector, for example, **Exclude system databases** for the Databases section.
+- **Exclude system toggle**: Use this toggle to automatically filter out system-reserved names defined by the connector, for example, **Exclude system databases** for the Databases section. For the names each connector excludes, see [Default Exclude Filters for System Schemas](/v2.2.x-SNAPSHOT/connectors/ingestion/workflows/metadata/filter-patterns/database#default-exclude-filters-for-system-schemas).
 - **Always exclude**: Add permanent exclusion rules (shown in red). Assets matching these rules are never ingested, regardless of include rules.
 - **Preview**: Shows a real-time summary of what will be in scope based on your current rules.
 - **Include rules** *(available only in **Only specific** mode)*: Click **+ Add** to define a rule. Added rules appear as chips; an asset is included if it matches any rule.

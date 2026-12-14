@@ -117,6 +117,32 @@ While a saved alert is off, its other fields are read-only, and **Save** and **C
 
 A disabled alert sends nothing. Events that happen while it is off are not sent after you enable it again, because it starts from the latest event.
 
+## Check Alert and Destination Health
+
+Since OpenMetadata 2.1, OpenMetadata keeps a health status for each destination of an alert. Editing the alert, restarting OpenMetadata, or sending a test message doesn't reset it.
+
+- **In the UI**: The alert page shows alert-level information only. The **Diagnostic Info** tab shows the offsets and the counts of successful and failed events. The **Recent Events** tab lists events, and a failed event shows its reason. The **Success** or **Failed** status next to a destination in the alert form is the result of a test message, not the stored health.
+- **Through the API**: Read the health of each destination with `GET /v1/events/subscriptions/{eventSubscriptionId}/status/{destinationId}`, or with `GET /v1/events/subscriptions/id/{eventSubscriptionId}/destinations` for all of them. A destination's status is `active`, `awaitingRetry`, `retryLimitReached`, `failed`, or `disabled`. Health also records `failingSince` and `consecutiveFailedTicks`.
+
+### Destinations That Weren't Attempted
+
+When OpenMetadata can't try a destination at all, the destination reads `failed` with a reason that starts with `Not attempted:`. The reasons are:
+
+| Reason | Cause and fix |
+|---|---|
+| `Not attempted: the mail server is not enabled` | Email isn't set up. Configure the SMTP settings. |
+| `Not attempted: the file it carries could not be produced` | OpenMetadata couldn't build the file attached to the message. |
+| `Not attempted: The channel <channelId> is not registered on this server` | The destination type isn't available on this server. |
+| `Not attempted: its stored configuration is not usable: <error>` | The destination's saved settings are invalid. Edit and save the destination again. |
+| `Not attempted: no <recipients> with <type> address` | None of the recipients has an address for this channel, such as an email address. Add the address to the users or teams. |
+
+### Limits on Destinations and Recipients
+
+- **Destinations**: An alert can have up to 50 destinations. Adding more returns `destinations must be less than or equal to 50, got <count>`. An alert that already had more than 50 before the upgrade stays editable, but can't grow. A test message can also go to at most 50 destinations.
+- **Recipients**: A destination can list up to 100 recipients. Adding more returns `receivers must be less than or equal to 100, got <count>. To reach more people, send to a team or to a mailing list instead of listing each one`.
+
+The UI doesn't check these limits before you save, so the error appears when you save the alert.
+
 ## Native Pipeline Alert Boundaries
 
 Native pipeline alerts react to status events reported to OpenMetadata. They do not evaluate whether an expected event is missing or whether a run took longer than a threshold.

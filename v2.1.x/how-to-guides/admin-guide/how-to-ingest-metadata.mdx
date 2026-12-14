@@ -171,6 +171,33 @@ To manage an agent, use the buttons on each agent row:
 - **Edit configuration**: In the three-dot menu, edit the agent's filter patterns, schedule, settings, and owners.
 - **Delete agent**: In the three-dot menu, remove the agent from the list. If the agent's runner is unavailable, an administrator can [force-delete the agent](#force-delete-an-agent).
 
+## Run an Agent for a Single Asset
+
+Since OpenMetadata 2.1, you can run an agent for one asset instead of everything it covers. The UI offers this only for test cases, with **Run now** on the test case page. For more information, see [Run One Test Case](/v2.1.x/how-to-guides/data-quality-observability/quality/create-quality-test-cases#run-one-test-case).
+
+For a table, use the API:
+
+```bash
+curl -X POST "{base_url}/api/v1/services/ingestionPipelines/run" \
+  -H "Authorization: Bearer {access_token}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "entityLink": "<#E::table::sample_data.ecommerce_db.shopify.dim_address>",
+    "pipelineType": "metadata"
+  }'
+```
+
+- **Pipeline types**: A table accepts `metadata`, `profiler`, and `autoClassification`. A test case accepts `testSuite`.
+- **Which agent runs**: The enabled, deployed agent of that type for the asset's service. OpenMetadata passes the asset as a one-time scope. The agent's saved configuration doesn't change.
+- **Metadata runs**: A single-table metadata run doesn't mark tables, schemas, or databases as deleted, and doesn't ingest stored procedures.
+- **Permissions**: `ViewBasic` on the asset and `Trigger` on the agent.
+
+| Error | Cause |
+|---|---|
+| `A <type> pipeline cannot be run scoped to <entity>.` (`400`) | The asset type doesn't support that pipeline type. |
+| `'<asset>' has no enabled, deployed <type> ingestion pipeline to run.` (`404`) | Deploy or enable an agent of that type first. |
+| `Ingestion pipeline '<name>' extracts metadata incrementally, and a run scoped to one table would move the point its next scheduled run starts from.` (`400`) | Single-table runs aren't supported for an agent with incremental extraction. Run the whole agent instead. |
+
 ## Force Delete an Agent
 
 When an agent's runner is unavailable, deleting a deployed agent fails, because OpenMetadata can't remove the agent's workflow from the runner. An administrator can force-delete the agent through the API. Force delete removes the agent from OpenMetadata even when the runner is unreachable.

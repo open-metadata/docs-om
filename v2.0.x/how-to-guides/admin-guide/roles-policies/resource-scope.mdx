@@ -75,6 +75,40 @@ Operations define what action a user can take on a resource. The table below cov
 | `AuditLogs` | Access the system activity log | High | Admins, compliance officers |
 | `CreateScim` / `EditScim` / `DeleteScim` / `ViewScim` | Manage identity provisioning through Okta or Azure AD | Critical | Admins only |
 
+## Task Permissions
+
+In OpenMetadata 2.0, five operations control who can file, edit, approve, close, and reassign tasks:
+
+| Operation | Resource | What it lets a user do |
+|---|---|---|
+| `CreateTask` | The asset the task is about, for example a table | File a task on the asset. The user also needs `Create` on the **Task** resource. |
+| `EditTask` | Any asset | Edit tasks on the asset. |
+| `ResolveTask` | Task | Approve or reject a task. |
+| `CloseTask` | Task | Close a task without resolving it. |
+| `ReassignTask` | Task | Change a task's assignees or priority. |
+
+`EditAll` includes `EditTask`, but it doesn't include `CreateTask`, `ResolveTask`, `CloseTask`, or `ReassignTask`. To grant all of them, use `All` or list each operation.
+
+### Default Task Policy
+
+Every user gets the built-in **Task Author Policy** (`TaskAuthorPolicy`) through the **Data Consumer** role, which is your organization's default role. It has three rules:
+
+- **TaskAuthorPolicy-FilerCannotResolveOwnTask**: Denies `ResolveTask` to the user who filed the task. Nobody can approve or reject their own task, even when another policy allows it.
+- **TaskAuthorPolicy-FilerEditCloseDeleteOwnTask**: Lets the user who filed a task edit, close, and delete it (`EditAll`, `Delete`, `CloseTask`).
+- **TaskAuthorPolicy-ApproverResolveTask**: Lets task assignees and reviewers resolve and close the task (`ResolveTask`, `CloseTask`).
+
+The owners of the asset a task is about can do everything on that task, including reassigning it, through `OrganizationPolicy-Owner-Rule`. The **Data Consumer** policy also grants `Create` on the **Task** resource, and `CreateTask` and `EditTask` on all resources.
+
+### Fix a 403 Error on Tasks
+
+Users get a `403` error when they file, approve, close, or reassign tasks if no policy that applies to them allows the task operation. This happens, for example, when you replaced the Data Consumer role or policy with a custom one, or removed the Data Consumer role from your organization's default roles. The error looks like this:
+
+`Principal: CatalogPrincipal{name='<user>'} operations [ResolveTask] not allowed`
+
+To fix it, add the task operations these users need to a policy on their role, or assign the **Task Author Policy** to their role.
+
+A user who tries to approve their own task gets a denial from `TaskAuthorPolicy-FilerCannotResolveOwnTask`. This is expected.
+
 ## Viewing Permissions Hierarchy
 
 Viewing permissions follow a hierarchy – each level adds more detail than the one below it. Grant only the lowest level the user genuinely needs.

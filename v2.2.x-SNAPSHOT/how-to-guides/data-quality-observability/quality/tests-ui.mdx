@@ -14,6 +14,8 @@ In this section, you will learn what tests we currently support and how to confi
 - [Table Tests](#table-tests)
 - [Column Tests](/v2.2.x-SNAPSHOT/how-to-guides/data-quality-observability/quality/tests-ui/column-tests)
 
+Since OpenMetadata 2.1, OpenMetadata checks a new test case against its test definition when you save it. A parameter value that isn't one of the allowed options, or a column whose data type the test doesn't support, returns a `400` error. For the full list of checks and error messages, see [Parameter Validation](/v2.2.x-SNAPSHOT/api-reference/data-quality/test-cases/create#parameter-validation).
+
 ## Table Tests
 Table tests validate the structure and shape of a table as a whole, rather than the values inside any single column. Use them to catch problems like an unexpected change in row or column count, a missing or renamed column, or two tables falling out of sync after a migration or replication job.
 
@@ -189,6 +191,8 @@ This test checks that a table's column names match an exact, predefined list, op
   | `false` | Some columns are missing or extra                     | ❌ Failed   |
   | `true`  | Columns are present but order is incorrect            | ❌ Failed   |
 
+  Only `true`, in any letter case, turns on **Ordered**. Since OpenMetadata 2.1, the text `"false"` means order is ignored. In OpenMetadata 2.0.x, `"false"` was read as `true`.
+
 <video
   autoPlay
   muted
@@ -223,6 +227,8 @@ This test lets you write your own SQL query to check for anything the built-in t
   | ROWS     | Number of returned rows does not satisfy `operator threshold` | ❌ Failed  |
   | COUNT    | Count result satisfies `operator threshold`            | ✅ Success |
   | COUNT    | Count result does not satisfy `operator threshold`     | ❌ Failed  |
+
+- **Data lake and file sources**: On these sources, pandas evaluates the SQL expression and the partition expression. Since OpenMetadata 2.1, OpenMetadata checks each expression before it runs. An expression may use column names, values, comparisons, `and`, `or`, `not`, and arithmetic. An expression that calls a function or method, reads an attribute (such as `col.str.len()`), or references a variable with `@` doesn't run. The test is **Aborted** with `Unsafe pandas query expression`. Rewrite the expression as a plain comparison, and quote column names that contain spaces with backticks. The same check applies to **Table Row Inserted Count To Be Between** and rule library expressions on these sources. A custom metric with such an expression is skipped with a warning.
 
 <video
   autoPlay
