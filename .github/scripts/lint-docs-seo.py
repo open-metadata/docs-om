@@ -7,8 +7,9 @@ Checks (each can be run alone with --check NAME; default is all):
                 under a wildcard source maps to an existing page
   moved-pages   (needs --base REF) a page removed or renamed since REF in a
                 live version must have a redirect for its old path
-  history       every page path that ever existed in git history (any version,
-                retired ones included), plus its /latest and unversioned forms,
+  history       every page path that ever existed in the checked-out branch's
+                history (any version, retired ones included; other branches,
+                such as open PRs, are left out), plus its /latest and unversioned forms,
                 must still end on a page. Catches the URLs Google already knows
                 that a retired-version wildcard sends to a page that is gone
   frontmatter   pages in the current version need a title and description,
@@ -243,9 +244,13 @@ def check_moved(pages, redirects, base):
 
 
 def history_routes():
-    """Every versioned page path in git history, with its /latest and unversioned forms."""
+    """Every versioned page path in HEAD's history, with its /latest and unversioned forms.
+
+    Only HEAD's history counts: a page that exists only on another branch, such as an
+    open PR, was never published, so it must not fail this branch's check.
+    """
     out = subprocess.run(
-        ["git", "log", "--all", "--no-renames", "--name-only", "--format=", "--", "v*.md", "v*.mdx"],
+        ["git", "log", "HEAD", "--no-renames", "--name-only", "--format=", "--", "v*.md", "v*.mdx"],
         cwd=ROOT, capture_output=True, text=True,
     )
     if out.returncode != 0:
