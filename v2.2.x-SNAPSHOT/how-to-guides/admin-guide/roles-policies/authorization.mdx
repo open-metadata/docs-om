@@ -100,6 +100,27 @@ Administrators are never refused. A policy without a domain condition allows the
 
 The error names the refused domain: `Principal: CatalogPrincipal{name='<user>'} does not belong to domains [<domain>] to perform the [EditDomains] operations.`
 
+#### Domain-Only Access Policy
+
+The **Domain Only Access Role** (`DomainOnlyAccessRole`) holds `DomainOnlyAccessPolicy`. It limits users to assets in their own domains and assets in no domain. The policy has these rules:
+
+| Rule | Effect | Resources | Operations | Condition |
+|---|---|---|---|---|
+| `DomainAccessDenyRule` | Deny | All | All | `!hasDomain()` |
+| `DomainAccessAllowRule` | Allow | All | All | `hasDomain()` |
+| `DomainAccessDenyAdministrationRule` | Deny | `policy`, `role`, `bot`, `app` | `Create`, `Delete`, `EditAll`, `Deploy` | None |
+| `DomainAccessDenyTeamAndUserRule` | Deny | `team`, `user` | `Create`, `Delete`, `EditAll` | `noDomain() \|\| isBotUser()` |
+
+The last two rules are available since OpenMetadata 2.1:
+
+- **Administration resources**: A user with this role can't create, edit, delete, or deploy policies, roles, bots, or applications in any domain. Running an application as configured, such as AutoPilot for a service, is still allowed.
+- **Teams and users in no domain**: The user can't create, edit, or delete teams and users that belong to no domain, or bot users. A domain-only user who has no domain can't edit their own profile.
+
+A deny rule wins over every allow rule, so giving the user another role doesn't restore these actions. To let someone administer policies, roles, bots, applications, or teams and users in no domain, use one of these options:
+
+- Don't assign **Domain Only Access Role** to that user.
+- Edit `DomainOnlyAccessPolicy` and remove or narrow the deny rule. The change applies to everyone who holds the role.
+
 ### Use Service Attributes in Policy Conditions
 
 Every service can store three deployment attributes.
@@ -259,6 +280,14 @@ Use the Permission Debugger to verify the expected result before assigning the p
 <Warning>
 These functions report bot attribution. They do not verify that an impersonation grant was authorized. Use them in `Deny` rules. They apply when OpenMetadata performs a per-entity authorization check, but they do not filter results returned directly by `search_metadata`, `semantic_search`, or `nlq_search`.
 </Warning>
+
+#### Stop Bots From Impersonating Admins and Other Bots
+
+A bot with the **Bot role with non-admin impersonation** (`BotNonAdminImpersonationRole`) can impersonate users, but not admins or other bots. The role holds `BotNonAdminImpersonationPolicy`, which has three rules:
+
+- `BotNonAdminImpersonationPolicy-Allow`: Allows `Impersonate` on users.
+- `BotNonAdminImpersonationPolicy-DenyAdminUsers`: Denies `Impersonate` when the target is an admin (`isAdminUser()`). Admins can't be restricted by policies, so impersonating one would grant full access.
+- `BotNonAdminImpersonationPolicy-DenyBotUsers`: Denies `Impersonate` when the target is a bot (`isBotUser()`). System and application bots can edit policies and roles, including this policy. Available since OpenMetadata 2.0.8.
 
 ### Default Rules
 
