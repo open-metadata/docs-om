@@ -219,6 +219,57 @@ OpenMetadata uses some names you enter to build the variables that the workflow 
 
 OpenMetadata rejects a workflow definition that uses other characters when you save it, including a definition created through the API. Other node types accept a wider set of characters in their names. Use **Display Name** for a readable label.
 
+## Lifecycle Stages
+
+A lifecycle stage shows where an asset is in its review process. Since OpenMetadata 2.1, every data asset stores its stage in the `entityStatus` field. The UI labels this field **Status**.
+
+### Available Stages
+
+OpenMetadata uses a fixed set of stages. You can't add your own.
+
+- Draft
+- In Review
+- Approved
+- Archived
+- Deprecated
+- Rejected
+- Unprocessed
+
+New assets start as **Unprocessed**. Glossary terms and metrics start as **Draft** when they have reviewers and as **Approved** when they don't. An update, CSV import, or upsert that doesn't include a stage keeps the asset's current stage.
+
+To see the stages each asset type uses, the moves allowed between them, and the active workflows that own them, call:
+
+```bash
+GET /api/v1/metadata/types/lifecycleStages
+```
+
+Add `?index=` with an asset type to see one type. A move that isn't allowed for the asset type returns a `400` error.
+
+### Set a Stage from a Workflow
+
+To change a stage from a workflow, add a **Set Action** node that sets **Status**, and pick the stage as its value. The stage list comes from the lifecycle stages API.
+
+A workflow owns the stage of an asset type when all of these are true:
+
+- The workflow is deployed and not suspended.
+- The workflow is triggered by that asset type.
+- The workflow has a node that sets the stage.
+
+While a workflow owns the stage, changing it any other way returns a `403` error that names the workflow. To change the stage by hand, suspend the workflow first. AI assets aren't affected by this rule.
+
+<Note>
+The default **GlossaryTermApprovalWorkflow** and **MetricApprovalWorkflow** own the stage of glossary terms and metrics. While they're active, a direct update to a glossary term's or metric's stage returns `403`.
+</Note>
+
+### Find Assets by Stage
+
+You can find assets by stage in these ways:
+
+- In **Explore**, use the **Status** quick filter.
+- In advanced search, use the `entityStatus` field, shown as **Status**.
+
+Metric pages show the stage as a badge in the page header, except for **Unprocessed**. Glossary terms, domains, data products, and data contracts show their stage in their own badges.
+
 ## Verify the Workflow
 
 Test the deployed workflow with a non-production entity:
