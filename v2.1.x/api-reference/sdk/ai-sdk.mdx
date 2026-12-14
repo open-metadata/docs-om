@@ -60,10 +60,15 @@ All environment variables:
 |----------|----------|---------|-------------|
 | `AI_SDK_HOST` | Yes | - | Your OpenMetadata server URL |
 | `AI_SDK_TOKEN` | Yes | - | Bot JWT token |
-| `AI_SDK_TIMEOUT` | No | `120` | Request timeout in seconds |
+| `AI_SDK_TIMEOUT` | No | `900` | Request timeout in seconds |
 | `AI_SDK_VERIFY_SSL` | No | `true` | Verify SSL certificates |
 | `AI_SDK_MAX_RETRIES` | No | `3` | Number of retry attempts |
 | `AI_SDK_RETRY_DELAY` | No | `1.0` | Base delay between retries (seconds) |
+| `AI_SDK_ASYNC` | No | `false` | Python only: create the async HTTP clients, needed for `acall()` and `astream()` |
+| `AI_SDK_DEBUG` | No | `false` | Python only: log HTTP requests and responses |
+| `AI_SDK_USER_AGENT` | No | - | Python only: custom `User-Agent` header |
+
+`AISdkConfig.from_env()` reads these variables in Python. In TypeScript and Java, pass the values to the client constructor or builder.
 
 ## Client Initialization
 
@@ -133,16 +138,24 @@ The table below lists common tools. For every tool with its parameters, see the 
 
 <Note>
 
-`data-ai-sdk` 0.3.0 knows only the OpenMetadata 2.0 tool names, and it skips any tool name it doesn't recognize. Against OpenMetadata 2.1, it doesn't list `create_entity`, `describe_entity_type`, `company_context`, `get_user_context`, `get_concept_context`, or the knowledge graph tools. OpenMetadata 2.1 doesn't register the tools it removed, such as `create_glossary`, so the matching `MCPTool` constants, such as `MCPTool.CREATE_GLOSSARY`, no longer work.
+**Known limits in SDK 0.3.0**:
+
+- Only the Python SDK has an MCP client. The TypeScript and Java SDKs 0.3.0 don't.
+- The Python SDK knows only a fixed list of tool names, from OpenMetadata 2.0.0 and 2.0.1, and `list_tools()`, `as_langchain_tools()`, and `as_openai_tools()` skip any tool not on it. Against OpenMetadata 2.1, it leaves out `create_entity`, `describe_entity_type`, `company_context`, `get_user_context`, `get_concept_context`, and the knowledge graph tools.
+- `call_tool()` takes an `MCPTool` value, not a string, so you can't call a tool that has no `MCPTool` constant. `call_tool("search_metadata", ...)` raises an error.
+- Some `MCPTool` constants name tools that OpenMetadata 2.0.2 and later no longer register, such as `MCPTool.CREATE_GLOSSARY` and `MCPTool.CREATE_GLOSSARY_TERM` (replaced by `create_entity`). Calling them fails.
+
+To reach every tool, call the [MCP endpoint](/v2.1.x/how-to-guides/mcp/connect) directly or use an MCP client library.
 
 </Note>
 
 ### Using MCP Tools Directly
 
-You can call MCP tools directly through the SDK client:
+You can call MCP tools directly through the Python SDK client. Pass an `MCPTool` value and the tool's own argument names, which are camelCase, such as `entityType`:
 
 ```python
 from ai_sdk import AISdk, AISdkConfig
+from ai_sdk.mcp.models import MCPTool
 
 config = AISdkConfig.from_env()
 client = AISdk.from_config(config)
@@ -153,28 +166,31 @@ for tool in tools:
     print(f"{tool.name}: {tool.description}")
 
 # Search for tables
-result = client.mcp.call_tool("search_metadata", {
+result = client.mcp.call_tool(MCPTool.SEARCH_METADATA, {
     "query": "customers",
-    "entity_type": "table",
-    "limit": 5,
+    "entityType": "table",
+    "size": 5,
 })
 print(result.data)
 
 # Get entity details
-result = client.mcp.call_tool("get_entity_details", {
+result = client.mcp.call_tool(MCPTool.GET_ENTITY_DETAILS, {
     "fqn": "sample_data.ecommerce_db.shopify.customers",
-    "entity_type": "table",
+    "entityType": "table",
 })
 print(result.data)
 
 # Get lineage
-result = client.mcp.call_tool("get_entity_lineage", {
-    "entity_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-    "upstream_depth": 3,
-    "downstream_depth": 2,
+result = client.mcp.call_tool(MCPTool.GET_ENTITY_LINEAGE, {
+    "entityType": "table",
+    "fqn": "sample_data.ecommerce_db.shopify.customers",
+    "upstreamDepth": 3,
+    "downstreamDepth": 2,
 })
 print(result.data)
 ```
+
+For every tool's arguments, see the [MCP Tools Reference](/v2.1.x/how-to-guides/mcp/reference#available-tools).
 
 ### LangChain Integration
 

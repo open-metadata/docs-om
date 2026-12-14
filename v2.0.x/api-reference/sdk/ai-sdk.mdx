@@ -61,10 +61,15 @@ All environment variables:
 |----------|----------|---------|-------------|
 | `AI_SDK_HOST` | Yes | - | Your OpenMetadata server URL |
 | `AI_SDK_TOKEN` | Yes | - | Bot JWT token |
-| `AI_SDK_TIMEOUT` | No | `120` | Request timeout in seconds |
+| `AI_SDK_TIMEOUT` | No | `900` | Request timeout in seconds |
 | `AI_SDK_VERIFY_SSL` | No | `true` | Verify SSL certificates |
 | `AI_SDK_MAX_RETRIES` | No | `3` | Number of retry attempts |
 | `AI_SDK_RETRY_DELAY` | No | `1.0` | Base delay between retries (seconds) |
+| `AI_SDK_ASYNC` | No | `false` | Python only: create the async HTTP clients, needed for `acall()` and `astream()` |
+| `AI_SDK_DEBUG` | No | `false` | Python only: log HTTP requests and responses |
+| `AI_SDK_USER_AGENT` | No | - | Python only: custom `User-Agent` header |
+
+`AISdkConfig.from_env()` reads these variables in Python. In TypeScript and Java, pass the values to the client constructor or builder.
 
 ## Client Initialization
 
@@ -119,24 +124,37 @@ The MCP endpoint is available at `POST /mcp` using the [JSON-RPC 2.0](https://ww
 
 | Tool | Description |
 |------|-------------|
-| `search_metadata` | Search across all metadata in OpenMetadata (tables, dashboards, pipelines, topics, etc.) |
+| `search_metadata` | Search across all metadata in OpenMetadata (tables, dashboards, pipelines, topics, and more) |
 | `semantic_search` | AI-powered semantic search that understands meaning and context beyond keyword matching |
-| `get_entity_details` | Get detailed information about a specific entity by ID or fully qualified name |
+| `get_entity_details` | Get detailed information about one or more entities by fully qualified name |
 | `get_entity_lineage` | Get upstream and downstream lineage for an entity |
-| `create_glossary` | Create a new glossary in OpenMetadata |
-| `create_glossary_term` | Create a new term within an existing glossary |
+| `create_entity` | Create an entity, such as a glossary, glossary term, tag, domain, or article (2.0.2 and later; 2.0.0 and 2.0.1 have separate tools such as `create_glossary`) |
 | `create_lineage` | Create a lineage edge between two entities |
-| `patch_entity` | Update an entity's metadata (description, tags, owners, etc.) |
+| `patch_entity` | Update an entity's metadata (description, tags, owners, and more) |
 | `get_test_definitions` | List available data quality test definitions |
 | `create_test_case` | Create a data quality test case for an entity |
 | `root_cause_analysis` | Analyze root causes of data quality failures |
 
+<Note>
+
+**Known limits in SDK 0.3.0**:
+
+- Only the Python SDK has an MCP client. The TypeScript and Java SDKs 0.3.0 don't.
+- The Python SDK knows only a fixed list of tool names, from OpenMetadata 2.0.0 and 2.0.1, and `list_tools()`, `as_langchain_tools()`, and `as_openai_tools()` skip any tool not on it. Against OpenMetadata 2.0.2 and later, it leaves out `create_entity`, `describe_entity_type`, `company_context`, and `get_user_context`.
+- `call_tool()` takes an `MCPTool` value, not a string, so you can't call a tool that has no `MCPTool` constant. `call_tool("search_metadata", ...)` raises an error.
+- Some `MCPTool` constants name tools that OpenMetadata 2.0.2 and later no longer register, such as `MCPTool.CREATE_GLOSSARY` and `MCPTool.CREATE_GLOSSARY_TERM` (replaced by `create_entity`). Calling them fails.
+
+To reach every tool, call the [MCP endpoint](/v2.0.x/how-to-guides/mcp/connect) directly or use an MCP client library.
+
+</Note>
+
 ### Using MCP Tools Directly
 
-You can call MCP tools directly through the SDK client:
+You can call MCP tools directly through the Python SDK client. Pass an `MCPTool` value and the tool's own argument names, which are camelCase, such as `entityType`:
 
 ```python
 from ai_sdk import AISdk, AISdkConfig
+from ai_sdk.mcp.models import MCPTool
 
 config = AISdkConfig.from_env()
 client = AISdk.from_config(config)
@@ -147,28 +165,31 @@ for tool in tools:
     print(f"{tool.name}: {tool.description}")
 
 # Search for tables
-result = client.mcp.call_tool("search_metadata", {
+result = client.mcp.call_tool(MCPTool.SEARCH_METADATA, {
     "query": "customers",
-    "entity_type": "table",
-    "limit": 5,
+    "entityType": "table",
+    "size": 5,
 })
 print(result.data)
 
 # Get entity details
-result = client.mcp.call_tool("get_entity_details", {
+result = client.mcp.call_tool(MCPTool.GET_ENTITY_DETAILS, {
     "fqn": "sample_data.ecommerce_db.shopify.customers",
-    "entity_type": "table",
+    "entityType": "table",
 })
 print(result.data)
 
 # Get lineage
-result = client.mcp.call_tool("get_entity_lineage", {
-    "entity_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-    "upstream_depth": 3,
-    "downstream_depth": 2,
+result = client.mcp.call_tool(MCPTool.GET_ENTITY_LINEAGE, {
+    "entityType": "table",
+    "fqn": "sample_data.ecommerce_db.shopify.customers",
+    "upstreamDepth": 3,
+    "downstreamDepth": 2,
 })
 print(result.data)
 ```
+
+For every tool's arguments, see the [MCP Tools Reference](/v2.0.x/how-to-guides/mcp/reference#available-tools).
 
 ### LangChain Integration
 
@@ -228,7 +249,7 @@ tools = client.mcp.as_langchain_tools(
 
 # Or exclude mutation tools
 tools = client.mcp.as_langchain_tools(
-    exclude=[MCPTool.PATCH_ENTITY, MCPTool.CREATE_GLOSSARY, MCPTool.CREATE_GLOSSARY_TERM]
+    exclude=[MCPTool.PATCH_ENTITY, MCPTool.CREATE_LINEAGE, MCPTool.CREATE_TEST_CASE]
 )
 ```
 
@@ -259,7 +280,6 @@ lineage_tools = client.mcp.as_langchain_tools(include=[
 curator_tools = client.mcp.as_langchain_tools(include=[
     MCPTool.GET_ENTITY_DETAILS,
     MCPTool.PATCH_ENTITY,
-    MCPTool.CREATE_GLOSSARY_TERM,
 ])
 
 llm = ChatOpenAI(model="gpt-4o")
