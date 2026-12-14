@@ -29,6 +29,8 @@ A metric lets you document and share a business metric's definition. It includes
 - **Meaning**: A description of what the metric measures.
 - **Calculation**: The formula or SQL used to calculate it.
 
+A metric ingested from a semantic layer can also store `dimensions` and `measures`. Since OpenMetadata 2.1, the metric page doesn't show them. Read them through the API, in the `dimensions` and `measures` fields of the metric.
+
 ## Calculation and Scheduling
 
 Keep the following in mind about how metrics work:
@@ -182,6 +184,53 @@ Use **Related Metrics** to point readers to metrics they should look at together
 - Select the add icon to choose related metrics from the existing metrics.
 - Select the edit icon to add or remove entries.
 - Use **Show more** when the list is long.
+
+## Metric Groups
+
+A metric group collects related metrics, such as all the profitability metrics, under one name. Metric groups are available since OpenMetadata 2.1.
+
+- **Where groups appear**: On the **Metrics** page, each group is a row that you can expand to see its metrics, with a count of the metrics it holds. Groups show when no **Status** filter is set. Click **Expand All** or **Collapse All** to open or close every group. On a metric's page, the **Metric Hierarchy** card shows the metric's group.
+- **One group per metric**: A metric belongs to at most one group. Child metrics take their parent's group. Adding a parent metric to a group adds its child metrics too.
+- **Groups don't nest**: A group can't contain another group. A group's fully qualified name is its name.
+- **Deleting a group**: Deleting a group doesn't delete its metrics. They stay in OpenMetadata with no group. Restoring a soft-deleted group brings its metrics back into it.
+
+The UI doesn't have a button to create, edit, or delete a metric group. Use CSV import, with the group's fully qualified name in the `metricGroup` column, or the API below.
+
+A metric can't be moved into a second group by adding it to that group. OpenMetadata returns `Metric already belongs to another Metric Group; use the bulk membership endpoint to reassign it`. Remove it from its current group first, or use the bulk membership endpoints.
+
+### Metric Groups API
+
+The policy resource type is `metricGroup`.
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/v1/metricGroups` | Create a metric group |
+| `PUT` | `/v1/metricGroups` | Create or update a metric group |
+| `GET` | `/v1/metricGroups` | List metric groups. Default `limit` is `10`. |
+| `GET` | `/v1/metricGroups/{id}` | Get a metric group by ID |
+| `GET` | `/v1/metricGroups/name/{fqn}` | Get a metric group by name |
+| `GET` | `/v1/metricGroups/{id}/metrics` | List the group's metrics. Parameters: `q` (name search, ignores case), `rootOnly` (default `false`), `limit` (default `20`, maximum `1000`), and `offset`. |
+| `PUT` | `/v1/metricGroups/{name}/metrics/add` | Add metrics to the group. Needs `EditAll` on the group. |
+| `PUT` | `/v1/metricGroups/{name}/metrics/remove` | Remove metrics from the group. Needs `EditAll` on the group. |
+| `PATCH` | `/v1/metricGroups/{id}` | Update a metric group |
+| `DELETE` | `/v1/metricGroups/{id}` | Delete a metric group. Soft delete unless `hardDelete=true`. Its metrics stay and become ungrouped. |
+| `DELETE` | `/v1/metricGroups/name/{fqn}` | Delete a metric group by name |
+| `PUT` | `/v1/metricGroups/restore` | Restore a soft-deleted metric group |
+| `GET` | `/v1/metricGroups/{id}/versions` | List versions |
+| `GET` | `/v1/metricGroups/{id}/versions/{version}` | Get a specific version |
+
+The create request needs only `name`. Optional fields are `displayName`, `description`, `metrics` (metric fully qualified names), `owners`, `tags`, `domains`, `dataProducts`, and `extension`. A metric's `metricGroup` field shows the group it belongs to. To set it when you create a metric, pass the group's fully qualified name.
+
+```bash
+curl -X POST "{base_url}/api/v1/metricGroups" \
+  -H "Authorization: Bearer {access_token}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Profitability",
+    "description": "Metrics that track margin and profit",
+    "metrics": ["gross_margin", "net_profit"]
+  }'
+```
 
 ## Link Data Assets to a Metric
 

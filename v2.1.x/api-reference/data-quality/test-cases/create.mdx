@@ -404,7 +404,24 @@ OpenMetadata checks a new test case against its test definition before it stores
 - **Parameter values**: Each value must be one of the `optionValues` of the matching parameter in the test definition. The comparison ignores case, and a blank value counts as not set.
 - **Column data type**: When the test definition lists `supportedDataTypes`, the data type of the column in `entityLink` must be one of them.
 
-A request that fails either check returns `400`. `POST /v1/dataQuality/testCases` and `POST /v1/dataQuality/testCases/createMany` both apply the checks. `createMany` checks every test case before it stores any, so one rejected test case means none are stored.
+A request that fails either check returns `400`. These checks are available since OpenMetadata 2.1. They apply to every way of creating a test case:
+
+- `POST /v1/dataQuality/testCases`
+- `POST /v1/dataQuality/testCases/createMany`. It checks every test case before it stores any, so one rejected test case means none are stored.
+- `PUT /v1/dataQuality/testCases` when the test case doesn't exist yet
+- CSV import of a new test case. The dry run reports the rows that the import would reject.
+
+The error messages are:
+
+| Message | Cause |
+|---|---|
+| `Parameter '<name>' must be one of <options>, but was '<value>'.` | The value isn't one of the parameter's `optionValues`. |
+| `Test definition '<name>' does not support column type <type>. Supported types are: <types>` | The column's data type isn't in `supportedDataTypes`. |
+| `Parameter '<name>' is not defined in the test definition. Defined parameters are: <names>` | The parameter name isn't in the test definition. |
+| `Required parameter <name> is not passed in parameterValues` | A required parameter is missing. |
+| `Test definition '<name>' is disabled and cannot be used to create test cases` | The test definition is disabled. |
+
+OpenMetadata doesn't check the data type of a parameter value. For example, it doesn't check that a list parameter holds a list. Such a value fails when the test runs.
 
 An update checks only what it changes. A changed parameter value must be one of the options, and a test case moved to another column or test definition is checked in full. A test case stored before these checks, or one whose column changed data type later, stays editable.
 
