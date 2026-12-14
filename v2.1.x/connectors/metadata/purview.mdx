@@ -81,7 +81,7 @@ Purview values go into the matching native OpenMetadata fields wherever one exis
 | Unified Catalog data products | Data products, with their type and status |
 | Unified Catalog glossary terms | Glossary terms |
 | Critical data elements | Terms in a `Purview Critical Data Elements - <domain>` glossary, tagged on the columns each element groups |
-| Lineage that exists only in Purview | Lineage edges with source `Manual`, including column lineage |
+| Lineage that exists only in Purview | New lineage edges with source `Manual`, including column lineage. An edge that already exists in OpenMetadata keeps its source, description, query, and pipeline, and gains Purview's column pairs. |
 | Data quality rules on data product assets | Test cases on the matching tables |
 | Data product terms of use and access policies | Data contracts |
 | Endorsed data products and tables | `Certification.Gold` certification |
@@ -98,7 +98,7 @@ The connector doesn't migrate:
 ### Merge and Overwrite Behavior
 
 - Owners, experts, tags, glossary terms, and other lists are merged with the values already in OpenMetadata.
-- Descriptions, display names, and certifications that already exist in OpenMetadata are kept unless you turn on **Overwrite Metadata**.
+- Descriptions, display names, certifications, data product types, and domain and data product statuses that already exist in OpenMetadata are kept unless you turn on **Overwrite Metadata**.
 - A data contract that already exists in OpenMetadata is left unchanged.
 - When an item fails, the connector reports it and moves on to the next one.
 
@@ -120,7 +120,8 @@ If each source in Purview has exactly one OpenMetadata service, you don't need t
 
 - Two OpenMetadata services point at the same source. List the one the connector should use.
 - Purview names a source differently from the service connection, for example through an alias. Set **Purview Server** on that service. A private-endpoint name such as `myserver.privatelink.database.windows.net` already matches its public name, so it doesn't need **Purview Server**.
-- Purview names carry nothing that a connection holds, such as a Databricks metastore, a BigQuery project, or Power BI. These assets fit any service of their type, so list the right service and set its **Purview Server** if more than one exists.
+- Purview names carry nothing that a connection holds, such as a BigQuery project or Power BI. These assets fit any service of their type, so list the right service and set its **Purview Server** if more than one exists.
+- The asset comes from Databricks Unity Catalog. Purview names these assets by their metastore ID, and two metastores can share catalog, schema, and table names. These assets match only a target service whose **Purview Server** is set to the metastore ID.
 
 For any other Purview type, add an **Advanced Asset Mapping**.
 
@@ -180,7 +181,7 @@ The setup guide panel in the UI displays inline help for each field.
 **Migration Behavior**
 
 - **Dry Run**: On by default. The run reports what it would write without writing anything. Turn it off to migrate.
-- **Overwrite Metadata**: Replace descriptions, display names, certifications, and data product types already set in OpenMetadata. Off by default. Owners, tags, and other lists are always merged.
+- **Overwrite Metadata**: Replace descriptions, display names, certifications, data product types, and domain and data product statuses already set in OpenMetadata. Off by default. Owners, tags, and other lists are always merged.
 
     <Warning>
     With **Overwrite Metadata** on, a run replaces values that people set in OpenMetadata with the values from Purview. Run a dry run first and review what the connector would change.
@@ -205,7 +206,7 @@ Turn off a switch to leave out that kind of metadata. All switches are on by def
 
 - **Target Services** (Optional): The OpenMetadata services holding the assets Purview describes. Leave empty to consider every service. For each service, enter:
     - **Service**: The name of the OpenMetadata service.
-    - **Purview Server** (Optional): Set only when Purview names this source differently from the service connection, for example through an alias. Copy it from the start of one of the source's asset qualified names in Purview, for example `myserver.database.windows.net`.
+    - **Purview Server** (Optional): Set only when Purview names this source differently from the service connection, for example through an alias. Required for Databricks Unity Catalog services, set to the metastore ID. Copy it from the start of one of the source's asset qualified names in Purview, for example `myserver.database.windows.net`.
 
 <img src="/public/images/connectors/purview/target-services.png" alt="Purview connection form showing Classification Name, Target Services, and the request settings" />
 
