@@ -235,6 +235,8 @@ the groups of tools the agent can use. Agents must be API-enabled to be invoked 
 
 ### Create an Agent
 
+Before you create an agent, make sure the persona and each skill exist. `create()` looks them up by name.
+
 <CodeGroup>
 
 ```python Python
@@ -282,8 +284,6 @@ console.log(`Created agent: ${agent.name}`);
 The Java SDK 0.3.0 and the `ai-sdk agents create` CLI command can't create agents. The Java builder accepts only `chat`, `agent`, or `both` for `mode`. The CLI always sends `chat`. Collate accepts only `standalone` or `worker`. Create the agent in [AI Studio](https://docs.getcollate.io/ai-2-0/collate-ai/ai-studio/agents), with the Python or TypeScript SDK, or with `POST /api/v1/agents/dynamic`. The Java SDK can still list and invoke agents.
 
 </Note>
-
-`create()` looks up the persona and each skill by name, so they must already exist.
 
 **Agent fields**:
 
@@ -555,7 +555,7 @@ asyncio.run(main())
 
 ## Skills and Bots
 
-List the skills you can give an agent and the bots that can run one. Both are read-only in the SDK.
+List the skills you can give an agent and the bots that can run one. Both are read-only in the SDK. Skills are a Collate feature, so `client.skills` needs a Collate instance.
 
 <CodeGroup>
 
@@ -597,7 +597,7 @@ BotInfo bot = client.bots().get("ingestion-bot");
 
 ## Memories
 
-Manage [Context Center memories](https://docs.getcollate.io/ai-2-0/collate-ai/context-center/memories): list, get, create, delete, and search them.
+Manage [Context Center memories](https://docs.getcollate.io/ai-2-0/collate-ai/context-center/memories): list, get, create, delete, and search them. Memory search uses Collate's hybrid search, so `client.memories.search()` needs a Collate instance.
 
 ```python
 from ai_sdk.models import (
@@ -644,7 +644,7 @@ client.memories.delete(memory.id, hard_delete=False)
 | `visibility` | No | `Private` (default), `Entity`, or `Shared` |
 | `primary_entity` | No | Entity reference (`id`, `type`) the memory attaches to |
 | `related_entities` | No | Other entity references |
-| `tags` | No | Tag FQNs, such as `PII.Sensitive` |
+| `tags` | No | Tag fully qualified names (FQNs), such as `PII.Sensitive` |
 
 TypeScript (`client.memories`) and Java (`client.memories()`) have the same `list`, `get`, `create`, `delete`, and `search` methods, with camelCase field names.
 
@@ -709,16 +709,27 @@ The `chat` command opens an interactive TUI with markdown rendering and syntax h
 
 | Command | What it does |
 |---------|--------------|
-| `ai-sdk configure` | Set the host and token. `configure set`, `get`, `list`, `list-profiles`, and `remove-profile` manage values and profiles. `--profile` picks a profile for any command. |
-| `ai-sdk invoke <agent> [message]` | Invoke an agent once. `--stream` streams the answer, `--json` prints JSON, `-c <id>` continues a conversation, `-t` shows thinking (with `--stream`), `-D` uses the default Collate AI agent instead of a named one. |
-| `ai-sdk chat [agent]` | Interactive chat. Pick an agent from a menu if you omit the name, or use `-D` for the default agent. `-c <id>` continues a conversation. |
-| `ai-sdk agents list` / `info <name>` | List API-enabled agents, or show one. `agents create` exists but fails on 0.3.0 (see [Create an Agent](#create-an-agent)). |
+| `ai-sdk configure` | Set the host and token. |
+| `ai-sdk invoke <agent> [message]` | Invoke an agent once. |
+| `ai-sdk chat [agent]` | Start an interactive chat. |
+| `ai-sdk agents list` / `info <name>` | List API-enabled agents, or show one. |
 | `ai-sdk personas list` / `get` / `create` | List, show, or create personas. |
-| `ai-sdk skills list` / `get` | List or show skills. |
+| `ai-sdk skills list` / `get` | List or show skills (Collate only). |
 | `ai-sdk bots list` / `get` | List or show bots. |
-| `ai-sdk memories list` / `get` / `create` / `delete` / `search` | Manage and search Context Center memories. |
+| `ai-sdk memories list` / `get` / `create` / `delete` / `search` | Manage and search Context Center memories. `search` needs Collate. |
 
-Run `ai-sdk <command> --help` for every option.
+`ai-sdk agents create` also exists but fails on 0.3.0. For more information, see [Create an Agent](#create-an-agent).
+
+**Options**:
+
+- `--profile <name>`: Use a saved profile with any command. Manage values and profiles with `configure set`, `get`, `list`, `list-profiles`, and `remove-profile`.
+- `--stream` (`invoke`): Stream the answer.
+- `--json` (`invoke`): Print the response as JSON.
+- `-t` (`invoke --stream`): Show the agent's thinking.
+- `-c <id>` (`invoke`, `chat`): Continue a conversation.
+- `-D` (`invoke`, `chat`): Use the default Collate AI agent instead of a named agent.
+
+With `chat`, omit the agent name to pick one from a menu. Run `ai-sdk <command> --help` for every option.
 
 ---
 
