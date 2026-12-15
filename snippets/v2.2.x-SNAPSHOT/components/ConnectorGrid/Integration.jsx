@@ -147,7 +147,7 @@ export const Integrations = () => {
             ],
         },
         {
-            connector: 'Metadata',
+            connector: 'Catalogs',
             services: [
                 { name: 'AlationSink', image: '/public/images/connectors/alation.webp', link: '/v2.2.x-SNAPSHOT/connectors/metadata/alationsink' },
                 { name: 'Atlas', image: '/public/images/connectors/atlas.webp', link: '/v2.2.x-SNAPSHOT/connectors/metadata/atlas' },
