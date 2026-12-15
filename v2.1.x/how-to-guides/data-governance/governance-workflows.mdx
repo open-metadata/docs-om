@@ -207,8 +207,79 @@ To configure it, drag **Revert Changes** from **Automated Tasks** onto the canva
 Revert Changes has no output branches. Connect it to the next step or to an **End** node.
 
 <Note>
-**Note**: The **Policy Enforcement** node also appears under **Automated Tasks**, but OpenMetadata doesn't run it. A workflow that uses it fails with "policyAgentTask is a Collate-only feature".
+**Note**: The **Policy Enforcement** node also appears under **Automated Tasks**, and **Git Sink** appears under **Sinks** with a **Beta** badge, but OpenMetadata doesn't run either of them. A workflow that uses Policy Enforcement fails with "policyAgentTask is a Collate-only feature". A workflow that uses Git Sink fails with "No sink provider registered for type: git".
 </Note>
+
+## Check Condition
+
+The **Check Condition** node checks whether the asset matches a set of rules. Use it to route a workflow by the asset's current values, for example to send only tables in a specific domain for review.
+
+To configure it:
+
+1. In **Drag and Drop Nodes**, under **Automated Tasks**, drag **Check Condition** onto the canvas and click it.
+2. Enter a **Display Name**. Optional: Enter a **Description**.
+3. In **Rules to Check**, build the rules that the asset must match.
+4. Click **Save**.
+
+The node has two output branches, **True** and **False**. It's true when the asset matches the rules. Connect both branches so every workflow path is complete.
+
+## Set Action
+
+The **Set Action** node changes one field on the asset. Use it to apply a value automatically, for example to add a tag or set a tier after an approval.
+
+To configure it:
+
+1. In **Drag and Drop Nodes**, under **Automated Tasks**, drag **Set Action** onto the canvas and click it.
+2. Enter a **Display Name**. Optional: Enter a **Description**.
+3. In **Field Name**, select the field to change: **Tags**, **Description**, **Display Name**, **Glossary Terms**, **Tier**, **Status**, or **Certification**.
+4. In **Field Value**, enter or select the value. The control changes with the field, for example a tag picker for **Tags**.
+5. Click **Save**.
+
+How the node changes each field:
+
+- **Tags and Glossary Terms**: The node adds the values to the asset as automated labels and keeps the existing ones. It replaces an existing tag only when the new tag is mutually exclusive with it. An empty value changes nothing.
+- **Tier**: The node replaces the asset's current tier. An empty value changes nothing.
+- **Description, Display Name, and Certification**: The node replaces the current value. An empty value clears the field.
+- **Status**: The node sets the asset's lifecycle stage. For more information, see [Set a Stage from a Workflow](#set-a-stage-from-a-workflow).
+- **Removing tags**: The node can't remove tags or glossary terms. To undo tags that a workflow added, remove them from the asset, or use a **Revert Changes** node to restore the last approved version.
+
+Set Action has no output branches. Connect it to the next step or to an **End** node.
+
+## Request Approval
+
+The **Request Approval** node creates an approval task and waits for a decision. On the canvas, the node is labeled **User Approval**. Use it when owners, reviewers, or named users must approve a change before the workflow continues.
+
+To configure it:
+
+1. In **Drag and Drop Nodes**, under **User Tasks**, drag **Request Approval** onto the canvas and click it.
+2. Enter a **Display Name**. Optional: Enter a **Description**.
+3. Under **Approvers**, select **Owners**, **Reviewers**, or both. **Reviewers** is selected by default. For assets that don't support reviewers, owners act as approvers.
+4. Optional: In **Additional Approvers**, select specific users.
+5. Set **Approval Threshold** and **Rejection Threshold**, the number of approvals or rejections that decide the task. Both default to `1`.
+6. Optional: In an **Enforce** workflow, turn on **Allow partial decisions** so reviewers can approve or reject each change in a request separately. Agreed changes are published, and the rest stay on the same task.
+7. Click **Save**.
+
+The node has two output branches, **Approve** and **Reject**. For more information about thresholds, voting, and assignees, see [Approval Task Thresholds and Voting](#approval-task-thresholds-and-voting).
+
+## Data Completeness
+
+The **Data Completeness** node scores how many of the selected fields are filled in on the asset, and assigns the asset a level by that score. Use it to route assets by documentation quality, for example to send poorly documented tables to their owners.
+
+To configure it:
+
+1. In **Drag and Drop Nodes**, under **Automated Tasks**, drag **Data Completeness** onto the canvas and click it.
+2. Enter a **Display Name**. Optional: Enter a **Description**.
+3. In **Fields**, select the fields to check.
+4. Under **Scoring Levels**, set a **Level Name** and a **Threshold (%)** for each level. The form starts with **Gold** at `100` and **Silver** at `75`. Click **Add Level** to add a level, or **Remove** to delete one.
+5. Click **Save**.
+
+How the node scores an asset:
+
+- **Score**: The percentage of the selected fields that have a value.
+- **Level**: The highest level whose threshold the score meets. A score below every threshold gets the lowest level.
+- **Branches**: Each outgoing connection is labeled with a level name. Add one connection for each level.
+
+The node also records the score, the level, and the filled and missing fields, so later steps can use them.
 
 ## Naming Rules
 
