@@ -54,6 +54,8 @@ Consult the entity's [API Reference](/v2.2.x-SNAPSHOT/api-reference/data-assets)
 
 Search and find data assets across your catalog using keyword, semantic, or natural language queries.
 
+`search_metadata` and `semantic_search` search only within the caller's active persona scope: the entities selected by the persona's AI Context rules that have [Filtered in Search](/v2.2.x-SNAPSHOT/how-to-guides/context-center/ai-context#filtered-in-search) turned on. A persona without such rules searches the whole catalog. To search beyond the scope, set `ignorePersonaScope` to `true`. Keep it `false` on the first search, and set it only when the scoped search misses and the user agrees to search more widely.
+
 ### search_metadata
 
 **Type**: Read
@@ -80,6 +82,8 @@ Search and find data assets across your catalog using keyword, semantic, or natu
 | `includeDeleted` | boolean | No | Include deleted entities (default: false) |
 | `includeAggregations` | boolean | No | Include aggregation/facet data (default: false) |
 | `maxAggregationBuckets` | integer | No | Max buckets per aggregation (default: 10, max: 50) |
+| `excludeEntityTypes` | array | No | Entity types to drop from the results, for example `["tableColumn"]`. Column documents are in the default `dataAsset` scope, so a broad search can return mostly columns. Excluded hits are counted under `excludedByType` |
+| `ignorePersonaScope` | boolean | No | Set `true` to search beyond the active persona's default scope (default: `false`). For more information, see [Discover](#discover) |
 
 <Warning>
 
@@ -199,6 +203,7 @@ Results include a `similarityScore` field for each entity whenever the search ba
 | `cursor` | string | No | Pagination cursor — pass the `nextCursor` value from the previous response to get the next page. Takes precedence over `from` when both are provided. |
 | `k` | integer | No | KNN neighbor count for tuning result quality (default: 100) |
 | `threshold` | number | No | Minimum similarity score 0.0–1.0 (default: 0.0) |
+| `ignorePersonaScope` | boolean | No | Set `true` to search beyond the active persona's default scope (default: `false`). For more information, see [Discover](#discover) |
 
 **Examples**
 
@@ -558,6 +563,7 @@ Explore data dependencies, trace upstream sources, and analyze downstream impact
 | `includeColumnLineage` | boolean | No | Include column-level lineage mappings. Default is `false` (table-level only) |
 | `column` | string | No | Fully qualified name of one column of this entity. Returns only the edges and column mappings that carry that column, followed hop by hop, including renames. Use it instead of `includeColumnLineage` for single-column questions |
 | `cursor` | string | No | Pagination cursor. When a response has `hasMore`, pass its `nextCursor` here with the same other arguments. Omit it for the first page |
+| `includeSql` | boolean | No | Include each edge's full transformation SQL (default: `false`). Edges that have SQL are flagged with `hasSql: true`, so request SQL only when you need it |
 
 **Examples**
 
@@ -653,6 +659,7 @@ Explore data dependencies, trace upstream sources, and analyze downstream impact
 | `downstreamDepth` | integer | No | Hops to traverse downstream (default: 3, max: 10) |
 | `queryFilter` | string | No | Optional OpenSearch DSL filter JSON |
 | `includeDeleted` | boolean | No | Include deleted entities in traversal (default: false) |
+| `includeColumnLineage` | boolean | No | Include column-level lineage on upstream and downstream edges (default: `false`, table-level only) |
 
 **Example**
 
@@ -820,6 +827,8 @@ Create new entities of any registered type, discover what an entity type require
 | `fqn` | string | Yes | Fully qualified name of the entity to patch |
 | `patch` | string | Yes | JSON Patch operations array as a JSON string. Each operation has `op` (`add`/`remove`/`replace`), `path`, and `value` |
 
+**Changes held for approval**: An approval workflow can hold the change instead of applying it. The response then has `_operation: "pendingApproval"` and a `changeRequestId`, and the entity is unchanged until a reviewer approves. Tell the user the change was submitted for approval, not applied.
+
 **Example**
 
 ```json
@@ -892,6 +901,8 @@ Access test definitions and create test cases to validate your data assets.
 | `columnName` | string | No | Column name for column-level test cases |
 | `entityType` | string | No | Target OpenMetadata entity type (default: `table`). For column-level tests, keep `entityType` as `table` and set `columnName`. |
 | `description` | string | No | Optional description of the test case |
+
+**Changes held for approval**: When the call overwrites an existing test case, an approval workflow can hold the change. The response then has `_operation: "pendingApproval"` and a `changeRequestId`, and nothing changes until a reviewer approves. A new test case is never held.
 
 **Example**
 
