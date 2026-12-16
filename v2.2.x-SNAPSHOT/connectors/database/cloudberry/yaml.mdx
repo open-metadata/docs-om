@@ -1,0 +1,188 @@
+---
+title: Run the Cloudberry Connector Externally
+description: Configure YAML workflows for Apache Cloudberry metadata ingestion, view lineage, and data profiling.
+sidebarTitle: Run Externally
+---
+
+import { ConnectorDetailsHeader } from '/snippets/components/ConnectorDetailsHeader/ConnectorDetailsHeader.jsx'
+
+<ConnectorDetailsHeader
+  icon="/public/images/connectors/cloudberry.png"
+  name="Cloudberry"
+  stage="BETA"
+  availableFeatures={["Metadata", "Data Profiler", "View Lineage", "Sample Data"]}
+  unavailableFeatures={["Query Usage", "Query Log Lineage", "Stored Procedures"]}
+/>
+
+## Requirements
+
+Apply the [Cloudberry access grants](/v2.2.x-SNAPSHOT/connectors/database/cloudberry#requirements) and make the coordinator reachable from the machine or container running ingestion.
+
+Use an ingestion package built from a release or branch containing the Cloudberry connector, with the same version as your OpenMetadata server. The stock 2.0.6 packages and images do not contain this connector. For development, install from the root of a checkout that contains the connector, inside your Python virtual environment:
+
+```bash
+python -m pip install -e './ingestion[cloudberry]'
+```
+
+The `cloudberry` extra installs the PostgreSQL driver dependencies used by this connector. You also need an OpenMetadata ingestion bot JWT token authorized to create or update the service, entities, lineage, and profiles in scope.
+
+The examples reference environment variables. Set `CLOUDBERRY_HOST_PORT`, `CLOUDBERRY_DATABASE`, `CLOUDBERRY_USERNAME`, and `CLOUDBERRY_PASSWORD` for the source, plus `OPENMETADATA_API_URL` (for example, `http://localhost:8585/api`) and `OPENMETADATA_JWT_TOKEN` for the destination. Inject credentials through your runtime's secret configuration.
+
+## Metadata Ingestion
+
+Save the following as `cloudberry_metadata.yaml`. The `serviceName` identifies the service in OpenMetadata; keep the same value in the later lineage and profiler workflows.
+
+```yaml
+source:
+  type: cloudberry
+  serviceName: cloudberry_analytics
+  serviceConnection:
+    config:
+      type: Cloudberry
+      scheme: postgresql+psycopg2
+      hostPort: "${CLOUDBERRY_HOST_PORT}"
+      database: "${CLOUDBERRY_DATABASE}"
+      username: "${CLOUDBERRY_USERNAME}"
+      authType:
+        password: "${CLOUDBERRY_PASSWORD}"
+      sslMode: prefer
+      ingestAllDatabases: false
+  sourceConfig:
+    config:
+      type: DatabaseMetadata
+      includeTables: true
+      includeViews: true
+      includeStoredProcedures: false
+      includeTags: false
+sink:
+  type: metadata-rest
+  config: {}
+workflowConfig:
+  openMetadataServerConfig:
+    hostPort: "${OPENMETADATA_API_URL}"
+    authProvider: openmetadata
+    securityConfig:
+      jwtToken: "${OPENMETADATA_JWT_TOKEN}"
+```
+
+Run the workflow:
+
+```bash
+metadata ingest -c cloudberry_metadata.yaml
+```
+
+The workflow includes regular tables, partitioned parent tables, external tables, foreign tables, views, and materialized views. Internal schemas and child partitions are skipped.
+
+### Filter Databases, Schemas, and Tables
+
+Add filter patterns under `source.sourceConfig.config` to limit the ingestion scope. For example:
+
+```yaml
+schemaFilterPattern:
+  includes:
+    - '^warehouse$'
+  excludes:
+    - '^information_schema$'
+    - '^gp_toolkit$'
+tableFilterPattern:
+  excludes:
+    - '^tmp_.*'
+```
+
+`ingestAllDatabases: false` scans only the required initial `database`. To discover other databases, set `source.serviceConnection.config.ingestAllDatabases: true`. Only databases the role can connect to are discovered; `databaseFilterPattern` narrows that set. Database filters do not enable discovery by themselves.
+
+### Configure TLS
+
+`sslMode: prefer` attempts TLS but permits an unencrypted connection when the server does not support TLS. For server certificate and hostname validation, replace it with the following connection settings:
+
+```yaml
+sslMode: verify-full
+sslConfig:
+  caCertificate: "${CLOUDBERRY_CA_CERTIFICATE}"
+```
+
+Set `CLOUDBERRY_CA_CERTIFICATE` to the PEM-encoded CA certificate contents. The connector materializes those contents in the ingestion runtime; do not set this field to a path on your workstation. Use a coordinator hostname matching the server certificate.
+
+`connectionOptions` supplies optional URL parameters. `connectionArguments` supplies driver keyword arguments, such as `connect_timeout: 10`. Both belong under `source.serviceConnection.config`.
+
+## View Lineage
+
+Run metadata ingestion first so OpenMetadata contains the tables, views, and view definitions. Save the following as `cloudberry_lineage.yaml`:
+
+```yaml
+source:
+  type: cloudberry-lineage
+  serviceName: cloudberry_analytics
+  sourceConfig:
+    config:
+      type: DatabaseLineage
+      processViewLineage: true
+      processQueryLineage: false
+      processStoredProcedureLineage: false
+      overrideViewLineage: false
+sink:
+  type: metadata-rest
+  config: {}
+workflowConfig:
+  openMetadataServerConfig:
+    hostPort: "${OPENMETADATA_API_URL}"
+    authProvider: openmetadata
+    securityConfig:
+      jwtToken: "${OPENMETADATA_JWT_TOKEN}"
+```
+
+```bash
+metadata ingest -c cloudberry_lineage.yaml
+```
+
+This workflow reads stored view definitions from OpenMetadata and parses them using the PostgreSQL dialect. It does not collect database query logs or stored procedure lineage. Query-log duration and result-limit settings do not apply to this view-only workflow.
+
+## Data Profiler
+
+Run metadata ingestion first. The profiler retrieves the service connection from OpenMetadata using `serviceName`, so its bot must be able to retrieve the connection credentials.
+
+Save the following as `cloudberry_profiler.yaml`. Replace the example schema filter with your schema name:
+
+```yaml
+source:
+  type: cloudberry
+  serviceName: cloudberry_analytics
+  sourceConfig:
+    config:
+      type: Profiler
+      schemaFilterPattern:
+        includes:
+          - '^warehouse$'
+      includeViews: false
+      computeTableMetrics: true
+      computeColumnMetrics: true
+      useStatistics: false
+      threadCount: 1
+      timeoutSeconds: 300
+      profileSampleConfig:
+        sampleConfigType: DYNAMIC
+        config:
+          smartSampling: true
+processor:
+  type: orm-profiler
+  config: {}
+sink:
+  type: metadata-rest
+  config: {}
+workflowConfig:
+  openMetadataServerConfig:
+    hostPort: "${OPENMETADATA_API_URL}"
+    authProvider: openmetadata
+    securityConfig:
+      jwtToken: "${OPENMETADATA_JWT_TOKEN}"
+```
+
+Run the profiler with the `profile` command:
+
+```bash
+metadata profile -c cloudberry_profiler.yaml
+```
+
+The profiler reads data to compute table and column metrics. Start with a small table filter and adjust sampling before expanding the scan. External or foreign tables may require additional connectivity to their backing data source. If you enable `useStatistics`, refresh Cloudberry statistics with `ANALYZE`; row counts obtained from catalog statistics are estimates.
+
+See [Cloudberry troubleshooting](/v2.2.x-SNAPSHOT/connectors/database/cloudberry/troubleshooting) for connection, discovery, lineage, and profiler checks.
