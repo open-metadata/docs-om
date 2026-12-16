@@ -271,3 +271,76 @@ Lineage results are filtered to the assets the caller can view. The caller needs
 | `401` | `UNAUTHORIZED` | Invalid or missing authentication token |
 | `403` | `FORBIDDEN` | User lacks permission to view lineage |
 | `404` | `NOT_FOUND` | Entity with given ID or FQN does not exist |
+
+---
+
+## Search lineage by time window
+
+Starting with OpenMetadata 2.0, use `GET /v1/lineage/getLineage` to traverse the search-indexed lineage graph with optional time bounds. The directional endpoint `GET /v1/lineage/getLineage/{direction}` also accepts these bounds (`upstream` or `downstream`). The entity ID and entity FQN endpoints above do not support these parameters.
+
+| Query parameter | Type | Description |
+| --- | --- | --- |
+| `fqn` | string | Fully qualified name of the starting entity. Supply this for the search. |
+| `type` | string | Entity type, such as `table`. Supply the type of the starting entity. |
+| `upstreamDepth` | integer | Upstream hops; defaults to 0. |
+| `downstreamDepth` | integer | Downstream hops; defaults to 0. |
+| `startTime` | integer (int64) | Optional inclusive lower bound, in Unix epoch milliseconds. |
+| `endTime` | integer (int64) | Optional inclusive upper bound, in Unix epoch milliseconds. |
+| `includeDeleted` | boolean | Include deleted entity documents; defaults to false. |
+| `fields` | string | Source fields to include; defaults to `*`. |
+| `from` | integer | Layer pagination offset; defaults to 0. |
+| `size` | integer | Layer pagination size; defaults to 1000. |
+| `query_filter` | string | Optional search query filter. |
+| `column_filter` | string | Optional column-level filter. |
+| `preserve_paths` | boolean | Preserve paths to filtered results; defaults to true. Does not override time-window pruning. |
+
+### Time-window semantics
+
+- An edge matches when its observed interval overlaps the requested window: `createdAt <= endTime` and `updatedAt >= startTime`, for the bounds supplied. Both comparisons are inclusive.
+- Omit either bound for an open-ended window, or both for no temporal restriction. If both are supplied, `startTime` must not exceed `endTime`; otherwise the request is rejected.
+- `createdAt` represents the earliest recorded observation and `updatedAt` the latest recorded observation of the edge. Repeated observations retain the earliest and latest timestamps, including out-of-order events.
+- If only one edge timestamp exists, it is used for both ends of the observed interval. Legacy edges with neither timestamp match every window.
+- Filtering takes place during traversal in both directions. An out-of-window edge prevents discovery of nodes reachable only through that edge, even when subsequent edges match.
+
+<Note>
+  This filters currently indexed lineage edges, not a historical event log. An `endTime`-only request can approximate an as-of view, but it does not restore removed edges or earlier versions of edge details, and legacy edges remain visible. Overlap does not prove that an edge was observed continuously throughout the interval.
+</Note>
+
+### Example request
+
+```bash
+curl --get "{base_url}/api/v1/lineage/getLineage" \
+  -H "Authorization: Bearer {access_token}" \
+  --data-urlencode "fqn=sample_data.ecommerce_db.shopify.dim_customer" \
+  --data-urlencode "type=table" \
+  --data-urlencode "upstreamDepth=2" \
+  --data-urlencode "downstreamDepth=2" \
+  --data-urlencode "startTime=1780272000000" \
+  --data-urlencode "endTime=1782863999999"
+```
+
+### Search response
+
+Unlike the ID and FQN endpoints, the search endpoint returns `SearchLineageResult`, with object maps rather than arrays: `nodes` keyed by FQN, and `upstreamEdges` and `downstreamEdges` keyed by edge document ID. Edge entries contain entity references and can include `createdAt` and `updatedAt`. Optional `paginationInfo` describes pagination for table-mode impact analysis.
+
+The following illustrative response excerpt shows a matching upstream edge (node details and other edge fields are omitted):
+
+```json
+{
+  "upstreamEdges": {
+    "example-edge-id": {
+      "fromEntity": {
+        "fullyQualifiedName": "sample_data.ecommerce_db.shopify.raw_customer",
+        "type": "table"
+      },
+      "toEntity": {
+        "fullyQualifiedName": "sample_data.ecommerce_db.shopify.dim_customer",
+        "type": "table"
+      },
+      "createdAt": 1780272000000,
+      "updatedAt": 1781568000000
+    }
+  },
+  "downstreamEdges": {}
+}
+```
