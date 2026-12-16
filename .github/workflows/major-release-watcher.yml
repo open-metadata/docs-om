@@ -30,7 +30,7 @@ env:
   # notify job at all. Flip to "false" in its own deliberate commit only
   # after a real workflow_dispatch run from main has been read and looks
   # right.
-  FORCE_DRY_RUN: "true"
+  FORCE_DRY_RUN: "false"
 
 jobs:
   # Deterministic bookkeeping only -- no untrusted content is read here, so
@@ -156,26 +156,32 @@ jobs:
             echo "lookback=$(date -u -d '15 days ago' +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Derive current/next version from this repo's own latest release notes (deterministic)
+      - name: Derive current/next version from this repo's version directories (deterministic)
         id: version
         run: |
           set -euo pipefail
-          # Same source of truth as the minor watcher (see that file for
-          # why this isn't release.config.json or an upstream tag lookup):
-          # this repo's own already-published snippets/releases/latest.mdx.
-          CURRENT_VERSION=$(grep -oE '<Update label="[0-9]+\.[0-9]+\.[0-9]+' snippets/releases/latest.mdx | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          # Source of truth is the repo's own version directories, not
+          # snippets/releases/latest.mdx: latest.mdx only moves on a patch
+          # release (it can lag a promoted minor line), so deriving "next
+          # major" from it pointed at a SNAPSHOT dir that no longer exists.
+          #   next major  = highest vX.Y.x-SNAPSHOT dir (what is being built)
+          #   current     = highest released vX.Y.x dir (no -SNAPSHOT)
+          NEXT_DIR=$(ls -d v[0-9]*.x-SNAPSHOT 2>/dev/null | sort -V | tail -1 || true)
+          CURRENT_DIR=$(ls -d v[0-9]*.x 2>/dev/null | sort -V | tail -1 || true)
 
-          if [ -z "$CURRENT_VERSION" ]; then
-            echo "::error::Could not parse current version from snippets/releases/latest.mdx"
+          if [ -z "$NEXT_DIR" ] || [ -z "$CURRENT_DIR" ]; then
+            echo "::error::Could not find a vX.Y.x-SNAPSHOT and a released vX.Y.x directory (next='$NEXT_DIR' current='$CURRENT_DIR')"
             exit 1
           fi
 
-          IFS='.' read -r MAJ MIN PATCH <<< "$CURRENT_VERSION"
+          NEXT_VERSION=$(grep -oE '^v[0-9]+\.[0-9]+' <<< "$NEXT_DIR" | sed 's/^v//')
+          CURRENT_VERSION=$(grep -oE '^v[0-9]+\.[0-9]+' <<< "$CURRENT_DIR" | sed 's/^v//')
+
           echo "current_version=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
-          echo "minor_release_branch=${MAJ}.${MIN}" >> "$GITHUB_OUTPUT"
-          echo "current_version_dir=v${MAJ}.${MIN}.x" >> "$GITHUB_OUTPUT"
-          echo "next_major_version=${MAJ}.$((MIN + 1))" >> "$GITHUB_OUTPUT"
-          echo "next_major_dir=v${MAJ}.$((MIN + 1)).x-SNAPSHOT" >> "$GITHUB_OUTPUT"
+          echo "minor_release_branch=${CURRENT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "current_version_dir=${CURRENT_DIR}" >> "$GITHUB_OUTPUT"
+          echo "next_major_version=${NEXT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "next_major_dir=${NEXT_DIR}" >> "$GITHUB_OUTPUT"
 
       - name: Ensure tracking labels exist
         if: steps.cadence.outputs.run_this_week == 'true' && env.FORCE_DRY_RUN != 'true' && github.event.inputs.dry_run != 'true'
@@ -393,8 +399,8 @@ jobs:
           # Release tracking: sub-issues of the hand-written tracker, whose
           # own text is kept (only the block between the tracker markers is managed).
           TARGET_VERSION: ${{ needs.prepare.outputs.next_major_version }}
-          TRACKER_TITLE: "[${{ needs.prepare.outputs.next_major_version }} Docs] Release tracking"
-          TRACKER_MODE: block
+          TRACKER_TITLE: "[${{ needs.prepare.outputs.next_major_version }} Docs] Merged changes scan"
+          TRACKER_MODE: single
           SUB_TITLE_TEMPLATE: "[{ver} Docs] {area}: {title}"
         run: bash .github/scripts/watcher-notify.sh major /tmp/major-release-watcher-handoff/summary.json
 
@@ -403,7 +409,9 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: major-slack-digest
-          path: /tmp/major-release-watcher-handoff/slack-digest.txt
+          path: |
+            /tmp/major-release-watcher-handoff/slack-digest.txt
+            /tmp/major-release-watcher-handoff/slack-stats.json
           if-no-files-found: ignore
           retention-days: 1
 
@@ -437,6 +445,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           WATCHER_NAME: Major Release Watcher
+          SLACK_TABLE: "1"
           VERSION: ${{ needs.prepare.outputs.next_major_version }}
           RUN_THIS_WEEK: ${{ needs.prepare.outputs.run_this_week }}
           DRY_RUN: ${{ needs.prepare.outputs.dry_run }}

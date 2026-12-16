@@ -13,7 +13,7 @@ fails the workflow: if Search Console cannot be reached, both files say so.
 
 An inspection that fails (403, rate limit, timeout) tells us nothing about whether the
 page is indexed, so failures are counted separately and never listed as "not indexed".
-The whole run is bounded (--budget-seconds, default 15 minutes) and stops early after
+The whole run is bounded (--budget-seconds, default 40 minutes) and stops early after
 repeated transport failures, so a Google outage cannot hold up the report. URLs left
 unchecked count as failed inspections.
 Also lists pages whose impressions fell by half or more in the last 28 days compared
@@ -83,7 +83,7 @@ def run(a):
         idx = r.json().get("inspectionResult", {}).get("indexStatusResult", {})
         return u, idx.get("coverageState", "unknown"), idx.get("googleCanonical", ""), None
 
-    with ThreadPoolExecutor(4) as ex:
+    with ThreadPoolExecutor(a.workers) as ex:
         res = list(ex.map(inspect, urls))
     ok = [(u, c, g) for u, c, g, e in res if e is None]
     failed = [(u, e) for u, c, g, e in res if e is not None]
@@ -95,8 +95,10 @@ def run(a):
     lines += [f"- {k}: {v}" for k, v in counts.most_common()]
     if failed:
         reasons = Counter(e for _, e in failed)
-        lines += ["", f"**{len(failed)} of {len(res)} inspections failed, so their index status is unknown.** "
-                  "Check the service account access, the property name and that the Search Console API is enabled.", ""]
+        lines += ["", f"**{len(failed)} of {len(res)} inspections failed, so their index status is unknown.**"]
+        if any(not e.startswith("not checked") for _, e in failed):
+            lines += ["Check the service account access, the property name and that the Search Console API is enabled."]
+        lines += [""]
         lines += [f"- {n} × {e}" for e, n in reasons.most_common(5)]
     lines += ["", f"### Sitemap URLs not indexed ({len(not_indexed)})", ""]
     lines += [f"- {u} — {c}" for u, c in not_indexed[:50]]
@@ -170,7 +172,8 @@ def main():
     ap.add_argument("--out", default="gsc-report.md")
     ap.add_argument("--summary-out", default="gsc-summary.json")
     ap.add_argument("--limit", type=int, default=0)
-    ap.add_argument("--budget-seconds", type=int, default=900, help="stop inspecting URLs after this long")
+    ap.add_argument("--workers", type=int, default=10, help="parallel inspection calls")
+    ap.add_argument("--budget-seconds", type=int, default=2400, help="stop inspecting URLs after this long")
     a = ap.parse_args()
     try:
         lines, summary = run(a)

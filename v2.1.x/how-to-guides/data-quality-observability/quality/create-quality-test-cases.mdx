@@ -100,7 +100,7 @@ Many test definitions let you choose how many failures to tolerate before the te
 
 4. Check the **Preview**. It restates your choice, for example "Fail when more than 0 row(s) in column fail this test." A second line shows what the check is measured on, for example "Measured on the 100% sample this table is profiled with."
 5. Optional: Turn on **Compute Row Count**.
-6. Confirm the **Data Quality Dimension**.
+6. Confirm the **Data Quality Dimension**. It defaults to the dimension of the test type. For more information, see [Data Quality Dimensions](#data-quality-dimensions).
 7. Enter a name.
 8. Click **Create**.
 
@@ -166,6 +166,72 @@ For a worked example, see [Column Values to Be Not Null](/v2.1.x/how-to-guides/d
 ## Dimension Level Test
 
 A dimension level test is a column test whose results are split by one or more dimension columns, to show which segment of the data is failing. For concepts, setup, and examples, see [Dimensional Validation](/v2.1.x/how-to-guides/data-quality-observability/quality/dimensional-validation).
+
+## Data Quality Dimensions
+
+A data quality dimension classifies what a test checks, such as completeness or validity. Since OpenMetadata 2.1, each dimension is its own record, and admins can add custom dimensions.
+
+### System and Custom Dimensions
+
+OpenMetadata includes seven system dimensions: Accuracy, Completeness, Consistency, Integrity, SQL, Uniqueness, and Validity. You can use them everywhere, but you can't edit or delete them. Editing one returns `System data quality dimensions cannot be modified. Create a custom dimension instead.` Deleting one returns `System data quality dimensions cannot be deleted.`
+
+A custom dimension has a name, a display name, a description, and a color. The name can use letters, numbers, underscores, and hyphens. You can't change the name after you create the dimension, because the API references it.
+
+### Manage Dimensions
+
+Only admins can manage dimensions in the UI.
+
+To open the dimensions page, click the **Profile** icon and go to **Settings** > **Preferences** > **Data Quality**. The table lists each dimension with its **Type** (**System** or **Custom**) and the number of test cases that use it. From this page:
+
+- **Add a dimension**: Click **Add Dimension**. Enter the **Name**, **Display Name**, **Description**, and **Color**, and then click **Create**.
+- **Change a custom dimension**: Click **Edit Dimension** in its row. Change the display name, description, or color, and then click **Save**.
+- **Delete a custom dimension**: Click **Delete Dimension** in its row and confirm.
+
+Deleting a custom dimension deletes no test case:
+
+- Test definitions that used the dimension have no dimension afterward. Test cases that took their dimension from such a definition have none either.
+- A test case that set the deleted dimension itself takes the dimension of its test definition.
+
+### How a Test Case Gets Its Dimension
+
+- **Test definitions**: Each test definition names a dimension. On a system test definition, you can change only the dimension and whether it's enabled.
+- **Test cases**: A new test case takes the dimension of its test definition. To use another one, pick it in **Data Quality Dimension** when you create or edit the test case.
+- **Reclassifying a definition**: Changing a test definition's dimension moves the test cases that took their dimension from it. Test cases that set their own dimension keep it.
+- **No dimension**: A test case without a dimension shows as **No Dimension**.
+
+### View Quality by Dimension
+
+To see test results by dimension:
+
+1. In the left navigation bar, select **Observability** > **Data Quality**.
+2. On the **Summary** tab, scroll to **Data Dimensions**.
+
+Each dimension has a card, including custom dimensions and **No Dimension**. A card shows the number of test cases in the dimension, followed by the number that succeeded (green), failed (red), and aborted (yellow). The date range and the filters at the top of the **Summary** tab, such as **Owner**, **Tier**, and **Tag**, apply to the cards.
+
+<img src="/public/images/v2.1.x/how-to-guides/data-quality-observability/data-dimensions-summary.png" alt="Data Dimensions section of the Data Quality Summary tab with a card for each dimension showing success, failed, and aborted counts" />
+
+To list the test cases in a dimension, click its card. The **Test Cases** tab opens, filtered by that dimension. The filter button shows the dimension's name, for example **Accuracy**. To pick another dimension, or **No Dimension**, open the filter and select it, or search for it. Click **Clear All** to remove the filters.
+
+<img src="/public/images/v2.1.x/how-to-guides/data-quality-observability/test-cases-dimension-filter.png" alt="Test Cases tab filtered by the Accuracy dimension, with the dimension filter open listing No Dimension, Accuracy, Completeness, Consistency, Integrity, SQL, and Uniqueness" />
+
+### Dimensions API
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/v1/dataQuality/dimensions` | List system and custom dimensions |
+| `GET` | `/v1/dataQuality/dimensions/{id}` | Get a dimension by ID |
+| `GET` | `/v1/dataQuality/dimensions/name/{name}` | Get a dimension by name |
+| `GET` | `/v1/dataQuality/dimensions/testCaseCounts` | Number of test cases for each dimension |
+| `GET` | `/v1/dataQuality/dimensions/testDefinitionCounts` | Number of test definitions for each dimension |
+| `POST` | `/v1/dataQuality/dimensions` | Create a custom dimension |
+| `PUT` | `/v1/dataQuality/dimensions` | Create or update a custom dimension |
+| `PATCH` | `/v1/dataQuality/dimensions/{id}` | Update a custom dimension |
+| `DELETE` | `/v1/dataQuality/dimensions/{id}` | Delete a custom dimension. Soft delete unless `hardDelete=true`. |
+| `DELETE` | `/v1/dataQuality/dimensions/name/{name}` | Delete a custom dimension by name |
+| `PUT` | `/v1/dataQuality/dimensions/restore` | Restore a soft-deleted dimension |
+| `GET` | `/v1/dataQuality/dimensions/{id}/versions` | List versions |
+
+The create request needs only `name`. Optional fields are `displayName`, `description`, `style` (with the color), `owners`, and `domains`. To set a test case's dimension through the API, pass the dimension name in `dataQualityDimension`.
 
 ## View Test Results
 
@@ -292,7 +358,28 @@ Create several pipelines for one suite, each with its own schedule and its own t
 
 ## Run a Test Case On Demand
 
-You don't have to wait for the schedule. To run your test cases right away, run the pipeline manually:
+You don't have to wait for the schedule.
+
+### Run One Test Case
+
+Since OpenMetadata 2.1, you can run one test case without running its whole test suite.
+
+1. Open the test case details page.
+2. Click **Run now** in the header. OpenMetadata shows "Run queued — waiting for the ingestion pipeline to start."
+
+While the run is in progress, the button reads **Queued** and then **Running**. The page checks the run every five seconds and shows the new result when it finishes. You can start another run while one is in progress. The tooltip warns that this starts another run. On an aborted run, the **Execution error** section also has a **Retry run** button that does the same thing.
+
+**Run now** needs the `Trigger` permission on the test suite pipeline and `ViewBasic` on the test case. The button is disabled, with a tooltip, in these cases:
+
+- **No pipeline linked**: The test case's suite has no test suite pipeline. Add one first.
+- **Pipeline is not deployed**: Deploy the test suite pipeline.
+- **Pipelines couldn't be loaded**: Reload the page.
+
+To run a pipeline for one asset, use the API. For more information, see [Run an Agent for a Single Asset](/v2.1.x/how-to-guides/admin-guide/how-to-ingest-metadata#run-an-agent-for-a-single-asset).
+
+### Run the Whole Pipeline
+
+To run all the test cases of a pipeline right away, run the pipeline manually:
 
 1. Open the table that has the test case and go to **Data Observability** > **Data Quality**.
 2. Select the **Pipelines** tab and find the pipeline that runs your test case.

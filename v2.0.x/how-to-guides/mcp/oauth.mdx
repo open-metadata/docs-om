@@ -91,7 +91,7 @@ Once updated, all MCP client connections will use the new authentication method 
 
 {/* TODO: Add screenshot of Settings > SSO configuration page */}
 
-For detailed instructions on configuring each SSO provider, see the [Security documentation](/v2.0.x/deployment/security).
+For detailed instructions on configuring each SSO provider, see the [Authentication & SSO](/v2.0.x/deployment/security/authentication).
 
 ## Token Management
 
@@ -99,7 +99,7 @@ OAuth tokens are handled entirely by your MCP client with no manual management n
 
 - **Access tokens** expire after 10 minutes. MCP clients use refresh tokens to obtain new access tokens.
 - **Refresh tokens** rotate each time the client uses them.
-- **Re-authenticate** when the current refresh token expires after 30 days of inactivity or is revoked.
+- **Re-authenticate** when the current refresh token expires or is revoked. Each refresh grants a fresh 30 days, so a client that refreshes at least once every 30 days stays signed in.
 
 To **revoke access** for an MCP client, use the OAuth 2.0 Token Revocation endpoint described under [Revoking Access](#revoking-access) below.
 
@@ -175,9 +175,13 @@ OAuth tokens are handled entirely by your MCP client with no manual management n
 |-----------|---------|-------|
 | **Access token** | 10 minutes | Short-lived to limit exposure. Automatically refreshed by the client |
 | **Authorization code** | 10 minutes | Single-use. Expires if the login flow stalls |
-| **Refresh token** | 30 days | Grants new access tokens without re-authentication. Expires after 30 days of inactivity |
+| **Refresh token** | 30 days | Grants new access tokens without re-authentication. Each refresh returns a new refresh token valid for another 30 days |
 
-Refresh tokens rotate each time the client uses them. Re-authenticate when the current refresh token expires after 30 days of inactivity or is revoked. To **revoke access** for an MCP client, use the OAuth 2.0 Token Revocation endpoint described under [Revoking Access](#revoking-access) below.
+Refresh tokens rotate each time the client uses them, and each new refresh token is valid for another 30 days. Re-authenticate when the current refresh token expires or is revoked.
+
+Since OpenMetadata 2.0.8, deleting a user or resetting their password ends that user's MCP sign-ins on every client at once.
+
+To **revoke access** for an MCP client, use the OAuth 2.0 Token Revocation endpoint described under [Revoking Access](#revoking-access) below.
 
 ## Rate Limits
 
@@ -198,7 +202,11 @@ Only requests whose `Origin` header exactly matches an entry in the allowlist re
 
 ## Revoking Access
 
-MCP clients can revoke an access or refresh token directly using the OAuth 2.0 Token Revocation endpoint ([RFC 7009](https://datatracker.ietf.org/doc/html/rfc7009)), advertised as `revocation_endpoint` in the OAuth discovery document. Revoking a refresh token prevents future refreshes. Already-issued access tokens are signed JWTs validated statelessly, so they can remain valid until their 10-minute expiry. There is currently no separate admin-side option to revoke an MCP client's access. Revocation is a client-initiated action using its registered credentials.
+MCP clients can revoke their own access or refresh tokens through the OAuth 2.0 Token Revocation endpoint ([RFC 7009](https://datatracker.ietf.org/doc/html/rfc7009)), advertised as `revocation_endpoint` in the OAuth discovery document. Revocation is a client-initiated action using its registered credentials. OpenMetadata 2.0 has no admin-side option to revoke an MCP client's access.
+
+- **Access tokens**: Since OpenMetadata 2.0.8, OpenMetadata stores issued access tokens. A revoked access token is refused on the next call on every OpenMetadata server. In earlier 2.0 releases, access tokens are validated statelessly and stay valid until their 10-minute expiry.
+- **Refresh tokens**: Revoking a refresh token prevents future refreshes. Since 2.0.8, it also ends the access tokens issued with it.
+- **After revoking**: The client must complete a new sign-in and consent flow.
 
 The revocation endpoint requires the client identity that [Dynamic Client Registration](#how-the-connection-works-under-the-hood) issued. Confidential clients use a `client_id` and `client_secret`. Public clients registered with `token_endpoint_auth_method: none` use their `client_id` without a secret.
 

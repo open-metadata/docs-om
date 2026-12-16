@@ -73,11 +73,14 @@ Custom headers are also supported, for example a static API key.
 
 ### How Webhook Secrets Are Stored
 
-OpenMetadata treats the **Endpoint URL**, custom header values, the HMAC secret key, and the OAuth2 client ID and client secret as secrets:
+Since OpenMetadata 2.1, OpenMetadata treats the **Endpoint URL**, custom header values, the HMAC secret key, and the OAuth2 client ID and client secret as secrets. Query parameters aren't secrets. The same rules apply to Slack, Microsoft Teams, and Google Chat destinations, and to webhooks in user and team profiles.
 
-- They're encrypted when you save the destination.
-- They're shown as `*********` to everyone who views the alert. To keep a saved value when you edit the destination, leave the `*********` as it is.
+- They're encrypted with the server's Fernet key (`FERNET_KEY`) when you save the destination. With `FERNET_KEY` set to `no_encryption_at_rest`, they're stored as entered but still masked.
+- They're shown as `*********` to everyone who views the alert, including bots, in the API, in version history, and in change events. To keep a saved value when you edit the destination, leave the `*********` as it is.
 - If you change the **Endpoint URL** or the OAuth2 token URL, enter the destination's other secrets again. OpenMetadata doesn't send a saved secret to a new address.
+- Through the API, sending `*********` back keeps the saved value. Sending `*********` for a field that has no saved value returns `400`.
+
+In OpenMetadata 2.0.x, only the HMAC secret key and the OAuth2 client ID and client secret were encrypted, and only for generic webhooks. The upgrade to 2.1 encrypts the endpoints and header values that were stored as entered. Values that 2.0 already encrypted stay as they were, so you don't need to enter them again.
 
 If a test or a delivery fails with `The value at '<field>' must be entered again`, the saved value of that field can't be decrypted. `<field>` names the field, for example `/authType/clientSecret` for the OAuth2 client secret. Until you enter it again, OpenMetadata sends nothing to that destination and records its events as failed with this message. This can happen if the server's encryption key (`FERNET_KEY`) changed after the value was saved.
 
