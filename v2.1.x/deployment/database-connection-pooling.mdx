@@ -26,27 +26,54 @@ In the context of Dropwizard JDBI, enabling and configuring connection pooling e
 
 ## Configuration Parameters
 
-The following configuration parameters control the behavior of the database connection pool in Dropwizard JDBI:
+The following configuration parameters control the behavior of the database connection pool in Dropwizard JDBI. The defaults depend on how you deploy OpenMetadata:
 
-| Parameter Name | Description | Environment Variable | Default Value |
-|----------------|-------------|---------------------|---------------|
-| **maxSize** | Specifies the maximum number of connections that can be active in the pool at any given time. Determines the upper limit of concurrent database connections. Should be set based on expected workload and database server capabilities. | `DB_CONNECTION_POOL_MAX_SIZE` | `50` |
-| **minSize** | Defines the minimum number of idle connections that the pool tries to maintain. Ensures connections are always ready to serve incoming requests and helps reduce latency for initial requests after periods of inactivity. | `DB_CONNECTION_POOL_MIN_SIZE` | `10` |
-| **initialSize** | Sets the number of connections created when the pool is initialized. Determines how many connections are available immediately after startup. Typically aligned with `minSize` for consistency. | `DB_CONNECTION_POOL_INITIAL_SIZE` | `10` |
-| **checkConnectionWhileIdle** | Indicates whether idle connections should be validated periodically to ensure they are still alive. Helps detect and remove stale or broken connections from the pool, maintaining pool health over time. | `DB_CONNECTION_CHECK_CONNECTION_WHILE_IDLE` | `true` |
-| **checkConnectionOnBorrow** | Determines whether a connection should be validated before being handed over to a client. Ensures clients receive only valid and live connections, preventing runtime errors from broken connections. | `DB_CONNECTION_CHECK_CONNECTION_ON_BORROW` | `true` |
-| **evictionInterval** | Specifies the interval at which idle connections are checked and evicted if necessary. Controls how frequently the pool checks for idle connections to remove. Works with `minIdleTime` to maintain optimal pool size. | `DB_CONNECTION_EVICTION_INTERVAL` | `5 minutes` |
-| **minIdleTime** | Defines the minimum amount of time a connection can remain idle before it is eligible for eviction. Helps balance resource usage by removing unnecessary idle connections. | `DB_CONNECTION_MIN_IDLE_TIME` | `1 minute` |
+- **Server default**: the value in the server's `conf/openmetadata.yaml`, used by Docker and bare metal deployments when the environment variable is not set.
+- **Helm chart default**: the value the OpenMetadata Helm chart sets under `openmetadata.config.database` in `values.yaml`. Kubernetes deployments that use the chart get these values unless you override them.
+
+| Parameter Name | Description | Environment Variable | Server Default | Helm Chart Default |
+|----------------|-------------|---------------------|----------------|--------------------|
+| **maxSize** | Specifies the maximum number of connections that can be active in the pool at any given time. Determines the upper limit of concurrent database connections. Should be set based on expected workload and database server capabilities. | `DB_CONNECTION_POOL_MAX_SIZE` | `100` | `50` |
+| **minSize** | Defines the minimum number of idle connections that the pool tries to maintain. Ensures connections are always ready to serve incoming requests and helps reduce latency for initial requests after periods of inactivity. | `DB_CONNECTION_POOL_MIN_SIZE` | `20` | `10` |
+| **initialSize** | Sets the number of connections created when the pool is initialized. Determines how many connections are available immediately after startup. Typically aligned with `minSize` for consistency. | `DB_CONNECTION_POOL_INITIAL_SIZE` | `20` | `10` |
+| **checkConnectionWhileIdle** | Indicates whether idle connections should be validated periodically to ensure they are still alive. Helps detect and remove stale or broken connections from the pool, maintaining pool health over time. | `DB_CONNECTION_CHECK_CONNECTION_WHILE_IDLE` | `true` | `true` |
+| **checkConnectionOnBorrow** | Determines whether a connection should be validated before being handed over to a client. Ensures clients receive only valid and live connections, preventing runtime errors from broken connections. | `DB_CONNECTION_CHECK_CONNECTION_ON_BORROW` | `false` | `true` |
+| **evictionInterval** | Specifies the interval at which idle connections are checked and evicted if necessary. Controls how frequently the pool checks for idle connections to remove. Works with `minIdleTime` to maintain optimal pool size. | `DB_CONNECTION_EVICTION_INTERVAL` | `5 minutes` | `5 minutes` |
+| **minIdleTime** | Defines the minimum amount of time a connection can remain idle before it is eligible for eviction. Helps balance resource usage by removing unnecessary idle connections. | `DB_CONNECTION_MIN_IDLE_TIME` | `5 minutes` | `1 minute` |
+| **minimumIdle** | Sets the minimum number of idle connections the pool keeps open. | `DB_CONNECTION_POOL_MIN_IDLE` | `20` | Not set by the chart, so the server default applies. |
+| **queryTimeoutSeconds** | Sets how long a database query can run, in seconds, before the server cancels it. | `DB_QUERY_TIMEOUT_SECONDS` | `300` | Not set by the chart, so the server default applies. |
+
+The server defaults in `conf/openmetadata.yaml`:
 
 ```yaml
-maxSize: ${DB_CONNECTION_POOL_MAX_SIZE:-50}
-minSize: ${DB_CONNECTION_POOL_MIN_SIZE:-10}
-initialSize: ${DB_CONNECTION_POOL_INITIAL_SIZE:-10}
-checkConnectionWhileIdle: ${DB_CONNECTION_CHECK_CONNECTION_WHILE_IDLE:-true}
-checkConnectionOnBorrow: ${DB_CONNECTION_CHECK_CONNECTION_ON_BORROW:-true}
-evictionInterval: ${DB_CONNECTION_EVICTION_INTERVAL:-5 minutes}
-minIdleTime: ${DB_CONNECTION_MIN_IDLE_TIME:-1 minute}
+database:
+  maxSize: ${DB_CONNECTION_POOL_MAX_SIZE:-100}
+  minSize: ${DB_CONNECTION_POOL_MIN_SIZE:-20}
+  initialSize: ${DB_CONNECTION_POOL_INITIAL_SIZE:-20}
+  checkConnectionWhileIdle: ${DB_CONNECTION_CHECK_CONNECTION_WHILE_IDLE:-true}
+  checkConnectionOnBorrow: ${DB_CONNECTION_CHECK_CONNECTION_ON_BORROW:-false}
+  evictionInterval: ${DB_CONNECTION_EVICTION_INTERVAL:-5 minutes}
+  minIdleTime: ${DB_CONNECTION_MIN_IDLE_TIME:-5 minute}
+  minimumIdle: ${DB_CONNECTION_POOL_MIN_IDLE:-20}
+  queryTimeoutSeconds: ${DB_QUERY_TIMEOUT_SECONDS:-300}
 ```
+
+The Helm chart defaults in `values.yaml`:
+
+```yaml
+openmetadata:
+  config:
+    database:
+      maxSize: 50
+      minSize: 10
+      initialSize: 10
+      checkConnectionWhileIdle: true
+      checkConnectionOnBorrow: true
+      evictionInterval: 5 minutes
+      minIdleTime: 1 minute
+```
+
+The chart has no values for `minimumIdle` and `queryTimeoutSeconds`. To change them on Kubernetes, set `DB_CONNECTION_POOL_MIN_IDLE` or `DB_QUERY_TIMEOUT_SECONDS` under `extraEnvs` in your Helm values.
 
 ## Best Practices for Database Connection Pooling
 
