@@ -25,10 +25,16 @@ Contributions are always welcome!
 
 | SDK | Package | Install |
 |-----|---------|---------|
-| Python | [`data-ai-sdk`](https://pypi.org/project/data-ai-sdk/) | `pip install data-ai-sdk` |
-| TypeScript | [`@openmetadata/ai-sdk`](https://www.npmjs.com/package/@openmetadata/ai-sdk) | `npm install @openmetadata/ai-sdk` |
-| Java | [`org.open-metadata:ai-sdk`](https://central.sonatype.com/artifact/org.open-metadata/ai-sdk) | Maven / Gradle |
-| CLI | [`ai-sdk`](https://github.com/open-metadata/ai-sdk/releases) | [Install script](#cli) |
+| Python | [`data-ai-sdk`](https://pypi.org/project/data-ai-sdk/) | `pip install data-ai-sdk==0.5.0` |
+| TypeScript | [`@openmetadata/ai-sdk`](https://www.npmjs.com/package/@openmetadata/ai-sdk) | `npm install @openmetadata/ai-sdk@0.5.0` |
+| Java | [`org.open-metadata:ai-sdk`](https://github.com/open-metadata/ai-sdk/tree/v0.5.0/java#installation) | Use version `0.5.0` with Maven or Gradle |
+| CLI | [`ai-sdk`](https://github.com/open-metadata/ai-sdk/releases/tag/v0.5.0) | Download version `0.5.0` for your platform |
+
+<Note>
+
+OpenMetadata 2.1.x requires AI SDK 0.5.0. AI SDK 0.3.0 targets OpenMetadata 2.0.x and uses agent mode definitions that don't match the 2.1 server APIs.
+
+</Note>
 
 ## Prerequisites
 
@@ -262,9 +268,7 @@ const agent = await client.agents.create({
   name: 'DataQualityPlannerAgent',
   description: 'Analyzes tables and recommends data quality tests',
   persona: 'DataAnalyst',
-  // SDK 0.3.0 types mode as 'chat' | 'agent' | 'both', which Collate rejects.
-  // Cast until the SDK type is fixed.
-  mode: 'standalone' as any,
+  mode: 'standalone',
   displayName: 'Data Quality Planner',
   apiEnabled: true,
   skills: [
@@ -276,13 +280,27 @@ const agent = await client.agents.create({
 console.log(`Created agent: ${agent.name}`);
 ```
 
+```java Java
+import java.util.Arrays;
+import io.openmetadata.ai.models.AgentInfo;
+import io.openmetadata.ai.models.CreateAgentRequest;
+
+CreateAgentRequest.Builder request = CreateAgentRequest.builder()
+    .name("DataQualityPlannerAgent")
+    .description("Analyzes tables and recommends data quality tests")
+    .persona("DataAnalyst")
+    .mode("standalone")
+    .apiEnabled(true)
+    .skills(Arrays.asList(
+        "discoveryAndSearch",
+        "dataQualityAndTesting",
+        "dataLineageAndExploration"));
+
+AgentInfo agent = client.agents().create(request);
+System.out.println("Created agent: " + agent.getName());
+```
+
 </CodeGroup>
-
-<Note>
-
-The Java SDK 0.3.0 and the `ai-sdk agents create` CLI command can't create agents. The Java builder accepts only `chat`, `agent`, or `both` for `mode`. The CLI always sends `chat`. Collate accepts only `standalone` or `worker`. Create the agent in [AI Studio](https://docs.getcollate.io/ai-2-0/collate-ai/ai-studio/agents), with the Python or TypeScript SDK, or with `POST /api/v1/agents/dynamic`. The Java SDK can still list and invoke agents.
-
-</Note>
 
 **Agent fields**:
 
@@ -298,7 +316,6 @@ The Java SDK 0.3.0 and the `ai-sdk agents create` CLI command can't create agent
 | `prompt` | string | No | Additional system prompt appended to persona's base prompt |
 | `bot_name` | string | No | Bot for metadata operations |
 | `knowledge` | object | No | Data the agent can access: `entity_types` and `services` |
-| `schedule` | string | No | Cron expression for scheduled runs |
 | `icon` | string | No | Icon for the agent |
 | `provider` | string | No | Who owns the agent: `user` (default), `system`, or `automation`. It isn't an LLM provider. Collate 2.0 requires it, and Collate 2.1 ignores it. The SDK always sends `user`. |
 
@@ -616,8 +633,8 @@ memory = client.memories.create(CreateContextMemoryRequest(
     primary_entity=EntityReference(id="<table-id>", type="table"),
 ))
 
-# List memories, optionally for one entity
-memories = client.memories.list(primary_entity_fqn="sample_data.ecommerce_db.shopify.customers")
+# List memories, optionally for one entity UUID
+memories = client.memories.list(primary_entity_id="<table-uuid>")
 
 # Search memories
 results = client.memories.search("PII columns", size=10)
@@ -690,10 +707,9 @@ except AgentExecutionError as e:
 
 ### CLI
 
-```bash
-# Install
-curl -sSL https://raw.githubusercontent.com/open-metadata/ai-sdk/main/cli/install.sh | sh
+Download and extract the [AI SDK CLI 0.5.0 archive](https://github.com/open-metadata/ai-sdk/releases/tag/v0.5.0) for your operating system and architecture.
 
+```bash
 # Configure
 ai-sdk configure
 
@@ -716,8 +732,6 @@ The `chat` command opens an interactive TUI with markdown rendering and syntax h
 | `ai-sdk skills list` / `get` | List or show skills (Collate only). |
 | `ai-sdk bots list` / `get` | List or show bots. |
 | `ai-sdk memories list` / `get` / `create` / `delete` / `search` | Manage and search Context Center memories. `search` needs Collate. |
-
-`ai-sdk agents create` also exists but fails on 0.3.0. For more information, see [Create an Agent](#create-an-agent).
 
 **Options**:
 
@@ -757,19 +771,6 @@ The table below lists common tools. For every tool with its parameters, see the 
 | `get_test_definitions` | List available data quality test definitions |
 | `create_test_case` | Create a data quality test case for an entity |
 | `root_cause_analysis` | Analyze root causes of data quality failures |
-
-<Note>
-
-**Known limits in SDK 0.3.0**:
-
-- Only the Python SDK has an MCP client. The TypeScript and Java SDKs 0.3.0 don't.
-- The Python SDK knows only a fixed list of tool names, from OpenMetadata 2.0.0 and 2.0.1. `list_tools()`, `as_langchain_tools()`, and `as_openai_tools()` skip any tool not on that list. Against OpenMetadata 2.1, it leaves out `create_entity`, `describe_entity_type`, `company_context`, `get_user_context`, `get_concept_context`, and the knowledge graph tools.
-- `call_tool()` takes an `MCPTool` value, not a string, so you can't call a tool that has no `MCPTool` constant. `call_tool("search_metadata", ...)` raises an error.
-- Some `MCPTool` constants name tools that OpenMetadata 2.0.2 and later no longer register, such as `MCPTool.CREATE_GLOSSARY` and `MCPTool.CREATE_GLOSSARY_TERM` (replaced by `create_entity`). Calling them fails.
-
-To reach every tool, call the [MCP endpoint](/v2.1.x/how-to-guides/mcp/connect) directly or use an MCP client library.
-
-</Note>
 
 ### Using MCP Tools Directly
 
