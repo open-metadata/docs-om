@@ -1,0 +1,89 @@
+---
+title: Connect ChatGPT to OpenMetadata
+description: Connect ChatGPT to the OpenMetadata MCP Server with OAuth, discover metadata tools, and troubleshoot server or sign-in failures.
+sidebarTitle: ChatGPT
+---
+
+# Connect ChatGPT to OpenMetadata
+
+Add OpenMetadata as a custom MCP server in ChatGPT to search metadata, inspect lineage and data quality, and run the OpenMetadata tools your account is permitted to use.
+
+<Note>
+
+Custom MCP server connections are available in ChatGPT Business and Enterprise/Edu workspaces on the web. A Business workspace admin or owner, or an authorized Enterprise/Edu member, must create the connection. For more information, see [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+
+</Note>
+
+## Prerequisites
+
+Before you begin, confirm that:
+
+- ChatGPT can reach `https://<YOUR-OpenMetadata-SERVER>/mcp` over public HTTPS. For a private, on-premises, or local server, use OpenAI's Secure MCP Tunnel instead of exposing the server publicly.
+- You can sign in to OpenMetadata in a browser. ChatGPT uses OpenMetadata's OAuth 2.0 flow and Dynamic Client Registration as a public Proof Key for Code Exchange (PKCE) client. You don't create or copy a client secret.
+- Your OpenMetadata user has permission to view or change the metadata you want ChatGPT to access. MCP doesn't bypass OpenMetadata permissions.
+
+## Prepare the MCP Server
+
+An OpenMetadata administrator must click the **Profile** icon and go to **Settings** > **Applications** > **MCP Server** > **Configuration**, then confirm:
+
+- **Enable MCP Server** is on.
+- **Allow Dynamic Client Registration** is on so ChatGPT can register its OAuth client.
+- If **Allowed Redirect Hosts** is restricted, it includes the exact host from ChatGPT's OAuth redirect URI. For a callback under `https://chatgpt.com/...`, enter `chatgpt.com`. Don't enter the OpenMetadata server's host unless it is also the callback host. An empty list permits any HTTPS callback host.
+
+<img src="/public/images/how-to-guides/mcp/chatgpt-mcp-server-configuration.png" alt="OpenMetadata MCP Server configuration showing Enable MCP Server, Allow Dynamic Client Registration, and Allowed Redirect Hosts" />
+
+Save any changes before creating the ChatGPT connection. For more information, see [MCP Server Settings](/v2.1.x/how-to-guides/mcp/oauth#mcp-server-settings).
+
+## Add OpenMetadata to ChatGPT
+
+1. On the ChatGPT web page, click **Plugins**.
+2. Click **Add** in the upper-right corner, then select **Add custom MCP server**.
+3. Enter a name such as `OpenMetadata` and, optionally, a description.
+4. Under **Connection**, enter the MCP endpoint:
+
+   ```text
+   https://<YOUR-OpenMetadata-SERVER>/mcp
+   ```
+
+   If OpenMetadata runs under a sub-path, include it, for example `https://example.com/openmetadata/mcp`.
+5. Select OAuth authentication. If the server is private, select the Secure MCP Tunnel configured for it.
+6. Review ChatGPT's risk warning, confirm that you trust the server, and create the plugin.
+7. When the browser opens OpenMetadata, sign in and approve access. ChatGPT then discovers the tools exposed by the MCP Server.
+
+Only publish the plugin after you have reviewed the discovered tools and tested the connection. Workspace admins decide who can install or use the published plugin.
+
+## Test the Connection
+
+Start a new ChatGPT conversation, type `@`, and select the OpenMetadata plugin. Try a read-only request first, for example:
+
+```text
+Find the tables related to customers and show their owners.
+```
+
+ChatGPT can call only the tools exposed by OpenMetadata, and every tool runs with the permissions of the user who authorized the connection. ChatGPT can ask for confirmation before a tool changes metadata.
+
+## Troubleshooting
+
+Use the following checks if ChatGPT can't connect to OpenMetadata or a tool fails.
+
+### ChatGPT Can't Reach the Server
+
+- Confirm the URL ends in `/mcp` and is reachable over public HTTPS.
+- If OpenMetadata is private or on-premises, connect it through a Secure MCP Tunnel.
+- Confirm **Enable MCP Server** is on. When it is off, the MCP and OAuth discovery endpoints return `404`.
+
+### OAuth Registration or Sign-In Fails
+
+- Confirm **Allow Dynamic Client Registration** is on.
+- If the error identifies an unapproved redirect URI, add that URI's exact host to **Allowed Redirect Hosts**, save, and create the ChatGPT connection again. The setting doesn't accept schemes, paths, or wildcards.
+- Confirm your reverse proxy forwards the MCP endpoint and its OAuth discovery routes. Sub-path deployments may require additional routing. For more information, see [Sub-path Deployments](/v2.1.x/how-to-guides/mcp/connect#sub-path-deployments).
+- An MCP sign-in lasts at most 30 days. Sign in again after it expires or an administrator revokes it. For more information, see [Token Lifetimes](/v2.1.x/how-to-guides/mcp/oauth#token-lifetimes).
+
+### A Tool Is Missing or Returns 403
+
+- Check whether the MCP Server has **Read-only Mode** enabled or the tool appears under **Disabled Tools**.
+- Your OpenMetadata roles and policies may not permit the operation. Ask an administrator to verify your access. Don't replace OAuth with an administrator token.
+
+## Disconnect ChatGPT
+
+Remove or disconnect the OpenMetadata plugin in ChatGPT. An OpenMetadata administrator can also click the **Profile** icon, go to **Settings** > **Applications** > **MCP Server** > **Registered MCP clients**, and either **Revoke tokens** or **Remove client**. These actions affect every OpenMetadata user who authorized that registered ChatGPT client. For more information, see [Manage Registered Clients](/v2.1.x/how-to-guides/mcp/oauth#manage-registered-clients).
