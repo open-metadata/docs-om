@@ -87,39 +87,55 @@ Keep listing and deletion as separate steps. Save and review the fully qualified
 
 You need the **Delete** permission for every asset you permanently delete.
 
-This Python SDK example permanently deletes only soft-deleted tables in one database schema. It leaves active tables in the same schema unchanged:
+Choose either the Python SDK or REST API procedure.
 
-```python
-from metadata.sdk import Tables, configure
+### Python SDK
 
-configure(
-    host="https://your-openmetadata-server/api",
-    jwt_token="your-jwt-token",
-)
+1. Configure the client and list only soft-deleted tables in one database schema:
 
-schema_fqn = "sample_data.ecommerce_db.shopify"
-deleted_tables = list(
-    Tables.list_all(
-        batch_size=100,
-        filters={
-            "databaseSchema": schema_fqn,
-            "include": "deleted",
-        },
-    )
-)
+   ```python
+   from metadata.sdk import Tables, configure
 
-# Review this output before deleting anything.
-for table in deleted_tables:
-    print(table.id, table.fullyQualifiedName)
+   configure(
+       host="https://your-openmetadata-server/api",
+       jwt_token="your-jwt-token",
+   )
 
-# Uncomment only after reviewing the complete list.
-# for table in deleted_tables:
-#     Tables.delete(table.id, hard_delete=True)
-```
+   schema_fqn = "sample_data.ecommerce_db.shopify"
+   deleted_tables = list(
+       Tables.list_all(
+           batch_size=100,
+           filters={
+               "databaseSchema": schema_fqn,
+               "include": "deleted",
+           },
+       )
+   )
+   ```
 
-Use the list and delete endpoints for the asset type you need to purge. For tables, `GET /api/v1/tables?include=deleted&databaseSchema={schema_fqn}` returns only deleted tables, and `DELETE /api/v1/tables/{id}?hardDelete=true` permanently deletes one returned table. Follow the response's `paging.after` cursor until it is absent instead of assuming the first page is complete. To scope by service, first select the fully qualified names of its databases or schemas. Process each scope separately.
+2. Save and review every returned table before deleting anything:
 
-A failed delete does not roll back earlier deletions in the loop, so keep the reviewed list as an audit record and record each response.
+   ```python
+   for table in deleted_tables:
+       print(table.id, table.fullyQualifiedName)
+   ```
+
+3. After you approve the complete list, permanently delete each reviewed table:
+
+   ```python
+   for table in deleted_tables:
+       Tables.delete(table.id, hard_delete=True)
+   ```
+
+A failed delete does not roll back earlier deletions in the loop. Keep the reviewed list as an audit record, and record each response.
+
+### REST API
+
+1. List only deleted tables in one schema with `GET /api/v1/tables?include=deleted&databaseSchema={schema_fqn}`. Replace `{schema_fqn}` with the schema's fully qualified name, and follow the response's `paging.after` cursor through every page.
+2. Save and review the ID and fully qualified name of every returned table.
+3. Permanently delete each reviewed table with `DELETE /api/v1/tables/{id}?hardDelete=true`.
+
+Use the corresponding list and delete endpoints for other asset types. To scope by service, first select the fully qualified names of its databases or schemas, and process each scope separately.
 
 ## Delete and Restore with the API or SDK
 
