@@ -1,0 +1,92 @@
+---
+title: Connect Codex to OpenMetadata
+description: Connect OpenAI Codex CLI and IDE extension to the OpenMetadata MCP Server with OAuth 2.0.
+slug: /v2.0.x/how-to-guides/mcp/codex
+sidebarTitle: Codex
+canonical: "https://docs.open-metadata.org/v2.1.x/how-to-guides/mcp/codex"
+---
+
+# Connect Codex to OpenMetadata
+
+OpenMetadata's MCP Server works with OpenAI Codex in both the CLI and IDE extension. The two clients share the same MCP configuration, so you only need to add OpenMetadata once.
+
+## Prerequisites
+
+Before connecting Codex, confirm that:
+
+- Codex is [installed and authenticated](https://developers.openai.com/codex/cli).
+- Codex can reach `https://<YOUR-OpenMetadata-SERVER>/mcp` over the network.
+- Your OpenMetadata account has permission to access the metadata you want Codex to use. MCP does not bypass OpenMetadata permissions.
+- You can open a browser to complete the OpenMetadata OAuth flow.
+
+## Prepare the OpenMetadata MCP Server
+
+An administrator must go to **Settings** > **Applications** and confirm that the **MCP Server** application is enabled. OpenMetadata 2.0 doesn't expose the MCP configuration controls available in later releases.
+
+## Add OpenMetadata to Codex
+
+Add OpenMetadata as a streamable HTTP MCP server:
+
+```bash
+codex mcp add openmetadata --url https://<YOUR-OpenMetadata-SERVER>/mcp
+```
+
+Replace `<YOUR-OpenMetadata-SERVER>` with your OpenMetadata instance URL. If OpenMetadata runs under a subpath, include it, for example `https://example.com/openmetadata/mcp`.
+
+Codex stores the connection in `~/.codex/config.toml`. The Codex CLI and IDE extension both use this configuration.
+
+## Authenticate with OpenMetadata
+
+Start the OAuth flow and explicitly use Dynamic Client Registration (DCR):
+
+```bash
+codex mcp login openmetadata --oauth-client-registration dcr
+```
+
+Sign in to OpenMetadata in the browser and approve access. Then verify the connection:
+
+```bash
+codex mcp list
+```
+
+The `openmetadata` server should appear as enabled with OAuth authentication.
+
+## Test the Connection
+
+Start Codex and ask it to use OpenMetadata, for example:
+
+> Use OpenMetadata to find the Salesforce assets I can access.
+
+> Use OpenMetadata to show the upstream lineage for the sales dashboard.
+
+Codex uses the permissions of the OpenMetadata account that approved the connection. Depending on your Codex approval settings, it may ask before running an MCP tool.
+
+## Troubleshoot Codex
+
+Use these checks if Codex cannot connect, authenticate, or use an OpenMetadata tool.
+
+### Codex Cannot Connect
+
+- Run `codex mcp list` and confirm that the OpenMetadata URL ends in `/mcp`.
+- Confirm that Codex can reach the OpenMetadata URL from the machine where it is running.
+- Confirm that the OpenMetadata **MCP Server** application is enabled. When it is off, the MCP and OAuth discovery endpoints return `404`.
+- Run `codex mcp login openmetadata --oauth-client-registration dcr` again to restart authentication.
+
+### OAuth Does Not Complete
+
+- If Codex cannot open a browser, rerun the login command with `--no-browser`, open the printed authorization URL, and follow the CLI prompt.
+- If an administrator revoked the registered Codex client or its tokens, run the login command again and approve access.
+
+### Codex Cannot Use a Tool
+
+- Confirm that your OpenMetadata account has permission to perform the requested action.
+
+## Remove the Connection
+
+Remove OpenMetadata from Codex:
+
+```bash
+codex mcp remove openmetadata
+```
+
+For more information, see [Configure MCP with Codex](https://developers.openai.com/learn/docs-mcp).
