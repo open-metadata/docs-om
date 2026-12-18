@@ -11,6 +11,12 @@ OpenMetadata's MCP Server supports **OAuth 2.0 authentication**, allowing you to
 
 {/* TODO: Add hero image showing OAuth login flow in action */}
 
+## SSO Requirement for MCP OAuth
+
+If OpenMetadata uses an OpenID Connect (OIDC) SSO provider, configure OpenMetadata's SSO application as a **Confidential** client. The application must have a client secret and a Web platform redirect URI for the OpenMetadata OIDC callback. A **Public** client, such as an Azure AD single-page application registration, cannot complete the browser sign-in for MCP OAuth.
+
+This requirement applies to the SSO application that OpenMetadata uses to authenticate people. It does not require the MCP client registered through Dynamic Client Registration to be confidential. For Azure-specific steps, see [Configure Azure SSO](/v2.2.x-SNAPSHOT/how-to-guides/admin-guide/sso/azure).
+
 ## Why OAuth 2.0?
 
 | | Personal Access Token (PAT) | OAuth 2.0 |
@@ -175,8 +181,20 @@ Set up OAuth authentication with your preferred MCP client:
   <Card title="Claude Code" href="/v2.2.x-SNAPSHOT/how-to-guides/mcp/claude-code">
     Connect via Claude Code CLI.
   </Card>
+  <Card title="Codex" href="/v2.2.x-SNAPSHOT/how-to-guides/mcp/codex">
+    Connect via OpenAI Codex CLI or its IDE extension.
+  </Card>
+  <Card title="Gemini CLI" href="/v2.2.x-SNAPSHOT/how-to-guides/mcp/gemini">
+    Connect via Google's Gemini CLI.
+  </Card>
   <Card title="Goose" href="/v2.2.x-SNAPSHOT/how-to-guides/mcp/goose">
     Connect via Block's open-source AI agent.
+  </Card>
+  <Card title="Databricks" href="/v2.2.x-SNAPSHOT/how-to-guides/mcp/databricks">
+    Connect Databricks agents through a Unity Catalog MCP Service.
+  </Card>
+  <Card title="Snowflake Cortex" href="/v2.2.x-SNAPSHOT/how-to-guides/mcp/snowflake-cortex">
+    Connect Cortex Agents through a Snowflake external MCP server.
   </Card>
 </CardGroup>
 
@@ -199,6 +217,31 @@ OpenMetadata's MCP OAuth implementation uses **OAuth 2.0 Dynamic Client Registra
 | `GET /.well-known/openid-configuration` | Serves the same authorization server metadata, with the OpenID Connect discovery fields (`jwks_uri`, `subject_types_supported`, and `id_token_signing_alg_values_supported`) that some MCP clients require |
 | `GET /.well-known/oauth-protected-resource` | OAuth 2.0 protected resource metadata (RFC 9728) |
 | `POST /mcp/register` | Dynamic client registration |
+
+## SSO Handler Not Initialized During MCP Sign-In
+
+The MCP browser sign-in can fail with the following message:
+
+```text
+SSO authentication is not available. SSO handler not initialized.
+```
+
+This error occurs when OpenMetadata's OIDC SSO configuration uses a **Public** client. MCP OAuth requires the SSO provider configuration to use a **Confidential** client.
+
+<Warning>
+Changing the SSO configuration can sign people out or lock everyone out if the replacement configuration cannot sign in. Before resetting SSO, confirm that you have a tested Basic Authentication administrator account and deployment access.
+</Warning>
+
+To correct the SSO configuration:
+
+1. In your identity provider, configure a confidential web application with a client secret and the OpenMetadata OIDC callback URL as a Web platform redirect URI.
+2. In OpenMetadata, reset the saved SSO configuration and recreate the provider with **Client Type** set to **Confidential**. **Client Type** cannot be changed after you save an SSO configuration.
+3. Click **Test Login** and complete a successful sign-in before you save the replacement configuration.
+4. Retry the connection from the MCP client.
+
+For Azure AD, do not register the OpenMetadata callback only under the **Single-page application** platform. Register it under **Web**, configure a client secret, and follow the [Azure confidential client settings](/v2.2.x-SNAPSHOT/how-to-guides/admin-guide/sso/azure#client-specific-fields).
+
+As an interim option, configure the MCP client to send a [Personal Access Token or Bot JWT Token](/v2.2.x-SNAPSHOT/how-to-guides/mcp#authentication) as a bearer token instead of starting OAuth. Use a Personal Access Token for a short personal test and a Bot JWT Token for unattended or recurring access.
 
 ## Token Lifetimes
 
