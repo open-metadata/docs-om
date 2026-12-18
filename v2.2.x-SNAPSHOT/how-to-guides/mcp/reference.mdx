@@ -565,9 +565,18 @@ Explore data dependencies, trace upstream sources, and analyze downstream impact
 | `cursor` | string | No | Pagination cursor. When a response has `hasMore`, pass its `nextCursor` here with the same other arguments. Omit it for the first page |
 | `includeSql` | boolean | No | Include each edge's full transformation SQL (default: `false`). Edges that have SQL are flagged with `hasSql: true`, so request SQL only when you need it |
 
+Large lineage results can span several MCP responses. The MCP client is responsible for retrieving every page:
+
+1. Call `get_entity_lineage` without `cursor` to retrieve the first page.
+2. Add the returned nodes and edges to the client's accumulated result.
+3. If the response has `hasMore: true`, call the tool again with the same arguments and pass `nextCursor` as `cursor`.
+4. Repeat until `hasMore` is `false` or `nextCursor` is absent.
+
+Stopping after the first response can produce an incomplete lineage result. The MCP server does not request subsequent pages for the client.
+
 **Examples**
 
-**Get Full Lineage**:
+**Get the First Lineage Page**:
 
 ```json
 {
