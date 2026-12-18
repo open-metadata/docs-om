@@ -77,6 +77,48 @@ Permanent deletion can't be undone, and you can't restore the asset afterward.
 
 A metadata agent only soft deletes assets, and the Data Retention application doesn't remove them. To remove a soft-deleted asset for good, permanently delete it yourself.
 
+## Permanently Delete Soft-Deleted Assets in Bulk
+
+The OpenMetadata UI does not have a bulk permanent-delete action. Use the API or SDK to list only deleted assets in the required scope, review that list, and then send a hard delete for each asset.
+
+<Warning>
+Keep listing and deletion as separate steps. Save and review the fully qualified names before you run the delete loop. A hard delete cannot be undone.
+</Warning>
+
+This Python SDK example permanently deletes only soft-deleted tables in one database schema. It leaves active tables in the same schema unchanged:
+
+```python
+from metadata.sdk import Tables, configure
+
+configure(
+    host="https://your-openmetadata-server/api",
+    jwt_token="your-jwt-token",
+)
+
+schema_fqn = "sample_data.ecommerce_db.shopify"
+deleted_tables = list(
+    Tables.list_all(
+        batch_size=100,
+        filters={
+            "databaseSchema": schema_fqn,
+            "include": "deleted",
+        },
+    )
+)
+
+# Review this output before deleting anything.
+for table in deleted_tables:
+    print(table.id, table.fullyQualifiedName)
+
+# Uncomment only after reviewing the complete list.
+# for table in deleted_tables:
+#     Tables.delete(table.id, hard_delete=True)
+```
+
+Use the list and delete endpoints for the asset type you need to purge. For tables, `GET /api/v1/tables?include=deleted&databaseSchema={schema_fqn}` returns only deleted tables, and `DELETE /api/v1/tables/{id}?hardDelete=true` permanently deletes one returned table. Follow the response's `paging.after` cursor until it is absent instead of assuming the first page is complete. To scope by service, first select the fully qualified names of its databases or schemas. Process each scope separately.
+
+You need the **Delete** permission for every asset you permanently delete. A failed delete does not roll back earlier deletions in the loop, so keep the reviewed list as an audit record and record each response.
+
 ## Delete and Restore with the API or SDK
 
 For a table, use these calls. Other data assets use the same options on their own endpoints.
