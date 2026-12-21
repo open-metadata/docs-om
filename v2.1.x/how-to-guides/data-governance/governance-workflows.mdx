@@ -140,26 +140,44 @@ Each workflow run records how its approval steps were decided, and the UI shows 
 
 Workflows that already exist record decisions after you upgrade. You don't need to change them.
 
-### Assignees When an Asset Has No Owner
+### When No One Else Can Approve
 
-A **User Approval** task goes to the reviewers or owners that the node selects. When none of them resolve for an asset, set `cascadeOwners` to `true` in the node's `assignees` configuration. OpenMetadata then looks for assignees in this order and uses the first level that resolves to anyone:
+The **If no one else can approve** setting of a **User Approval** node decides what happens when the node finds no approver for an asset, or when its only approver is the person who made the change. OpenMetadata never asks the person who made a change to approve it. Available since OpenMetadata 2.1.2.
 
-1. The owners of the asset's service.
-2. The owners of the asset's domains.
-3. The administrators, except the person who made the request. This step applies when `emptyAssigneeStrategy` is `assignAdmins`.
+| Option | Stored value | What happens |
+|---|---|---|
+| **Approve automatically** (default) | `none` | The change is approved automatically, with no task. |
+| **Assign to admins** | `assignAdmins` | The task goes to the admins other than the person who made the change. If there are none, it goes to the asset's owners. |
+| **Service and domain owners, then assign to admins** | `serviceAndDomainOwners` | The task goes to the owners of the asset's service, then to the owners of its domains. Assets without a service, such as glossary terms, go straight to their domain owners. If no owner is found, the task goes to the admins other than the person who made the change. |
+| **Domain owners, then assign to admins** | `domainOwners` | The task goes to the owners of the asset's domains. If no owner is found, the task goes to the admins other than the person who made the change. |
+
+<img src="/public/images/how-to-guides/governance/workflows/user-approval-if-no-one-else-can-approve.png" alt="User Approval node settings with the If no one else can approve dropdown open, showing Approve automatically, Assign to admins, Service and domain owners, then assign to admins, and Domain owners, then assign to admins" />
+
+- **Workflows started by a task**: In a workflow whose trigger is `noOp`, such as the default `SuggestionTaskWorkflow`, the task is never approved automatically. There, **Approve automatically** shows as **Go to the asset's owners**: the task stays open and goes to the asset's owners, if any.
+- **Keep open, unassigned**: The stored value `wait` opens a task with no one assigned, and the workflow waits on it. The workflow builder doesn't offer this option, but a node that already stores it still shows it.
+
+In the workflow definition, the setting is the `emptyAssigneeStrategy` field of the node's `assignees` configuration:
 
 ```json
 {
   "assignees": {
     "addReviewers": true,
     "addOwners": true,
-    "cascadeOwners": true,
-    "emptyAssigneeStrategy": "assignAdmins"
+    "emptyAssigneeStrategy": "serviceAndDomainOwners"
   }
 }
 ```
 
-The default `SuggestionTaskWorkflow` uses these settings from OpenMetadata 2.1.1, so a suggestion task on an asset with no owner goes to the service owners, then the domain owners, then the administrators.
+The default `SuggestionTaskWorkflow` uses `serviceAndDomainOwners`, so a suggestion task on an asset with no reviewer goes to the service owners, then the domain owners, then the admins.
+
+<Warning>
+**`cascadeOwners` is removed in OpenMetadata 2.1.2.** The upgrade replaces it in every stored approval node:
+
+- A node with `cascadeOwners` set to `true` now stores `serviceAndDomainOwners`, whatever `emptyAssigneeStrategy` it had. If that node used `none` or `wait`, its task now ends with the admins instead of being approved automatically or waiting.
+- A node with `cascadeOwners` set to `false` keeps its `emptyAssigneeStrategy`.
+
+An API call or a workflow exported before 2.1.2 that still sends `cascadeOwners` is rejected with a 400 error. Remove the field from such payloads.
+</Warning>
 
 ## Edit Workflow Nodes
 

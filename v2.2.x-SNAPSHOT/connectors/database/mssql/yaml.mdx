@@ -97,6 +97,13 @@ To perform the query analysis for Usage and Lineage computation, the connector r
 
 Query Store is auto-detected per database. No configuration is needed. When `ingestAllDatabases` is enabled, each database is read from its own best source independently: databases with Query Store use it, and the rest fall back to the plan-cache DMVs, so one database without Query Store never downgrades the others.
 
+**Query history table**: To read lineage and usage query history from your own table or view instead, set **Query History Table** (`queryHistoryTable`) in the connection. Available since OpenMetadata 2.1.2. When it is set:
+
+- Lineage and usage read the query log from that table or view instead of Query Store or the plan-cache DMVs. The connector reads it once through the service connection, even when `ingestAllDatabases` is enabled, and doesn't check for Query Store.
+- Stored procedure lineage still reads each database's Query Store or plan-cache DMVs.
+- The table or view must expose these columns: `database_name`, `query_text`, `start_time`, `end_time`, `duration`, `schema_name`, `query_type`, `user_name`, and `aborted`. A view can return `NULL` for a column it doesn't have.
+- **Test Connection** selects these columns, so a missing column fails the test instead of the ingestion run.
+
 <Tip>
 **Tip:** Enable Query Store on the databases you ingest, for reliable and durable Usage and Lineage history.
 </Tip>
@@ -198,13 +205,19 @@ Configure the source type and service name for your MSSQL connector.
 
 </ContentSection>
 
-<ContentSection id={8} title="URI String" lines="59-61">
+<ContentSection id={8} title="Query History Table" lines="11">
+
+**queryHistoryTable** (optional): A table or view that lineage and usage read query history from, instead of Query Store or the plan-cache DMVs. It must expose the columns `database_name`, `query_text`, `start_time`, `end_time`, `duration`, `schema_name`, `query_type`, `user_name`, and `aborted`. Available since OpenMetadata 2.1.2.
+
+</ContentSection>
+
+<ContentSection id={9} title="URI String" lines="59-61">
 
 **uriString**: In case of a `pyodbc` connection.
 
 </ContentSection>
 
-<ContentSection id={9} title="Connection Options" lines="62-77">
+<ContentSection id={10} title="Connection Options" lines="62-77">
 
 #### Advanced Configuration
 
@@ -212,7 +225,7 @@ Configure the source type and service name for your MSSQL connector.
 
 </ContentSection>
 
-<ContentSection id={10} title="Connection Arguments" lines="78">
+<ContentSection id={11} title="Connection Arguments" lines="78">
 
 **Connection Arguments (Optional)**: Enter the details for any additional connection arguments such as security or protocol configs that can be sent to database during the connection. These details must be added as Key-Value pairs.
 
@@ -220,19 +233,19 @@ Configure the source type and service name for your MSSQL connector.
 
 </ContentSection>
 
-<ContentSection id={11} title="Source Config" lines="15-58">
+<ContentSection id={12} title="Source Config" lines="15-58">
 
 <SourceConfigDef />
 
 </ContentSection>
 
-<ContentSection id={12} title="Sink Configuration" lines="59-61">
+<ContentSection id={13} title="Sink Configuration" lines="59-61">
 
 <IngestionSinkDef />
 
 </ContentSection>
 
-<ContentSection id={13} title="Workflow Configuration" lines="62-78">
+<ContentSection id={14} title="Workflow Configuration" lines="62-78">
 
 <WorkflowConfigDef />
 
@@ -253,6 +266,7 @@ source:
       password: <password>
       hostPort: <hostPort>
       database: <database>  # REQUIRED - database name
+      # queryHistoryTable: <schema>.<table or view>
       # connectionOptions:
       #   key: value
       # connectionArguments:

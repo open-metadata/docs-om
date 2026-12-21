@@ -87,6 +87,13 @@ To perform the query analysis for Usage and Lineage computation, the connector r
 
 Query Store is auto-detected per database. No configuration is needed. When `ingestAllDatabases` is enabled, each database is read from its own best source independently: databases with Query Store use it, and the rest fall back to the plan-cache DMVs, so one database without Query Store never downgrades the others.
 
+**Query history table**: To read lineage and usage query history from your own table or view instead, set **Query History Table** (`queryHistoryTable`) in the connection. Available since OpenMetadata 2.1.2. When it is set:
+
+- Lineage and usage read the query log from that table or view instead of Query Store or the plan-cache DMVs. The connector reads it once through the service connection, even when `ingestAllDatabases` is enabled, and doesn't check for Query Store.
+- Stored procedure lineage still reads each database's Query Store or plan-cache DMVs.
+- The table or view must expose these columns: `database_name`, `query_text`, `start_time`, `end_time`, `duration`, `schema_name`, `query_type`, `user_name`, and `aborted`. A view can return `NULL` for a column it doesn't have.
+- **Test Connection** selects these columns, so a missing column fails the test instead of the ingestion run.
+
 <Tip>
 **Tip**: Enable Query Store on the databases you ingest, for reliable and durable Usage and Lineage history.
 </Tip>
@@ -213,6 +220,7 @@ Enter the connection details for MSSQL. The right-hand panel in the UI displays 
 - **Database**: The initial database to establish a connection to the data source.
 - **Ingest All Databases**: If you need to ingest multiple databases, aside from the initial one above, enable this option.
 - **Include Synonyms**: Enable this option to discover SQL Server synonyms and record them as alternate names (aliases) on the table they resolve to. OpenMetadata also uses the aliases to resolve lineage. This option is off by default.
+- **Query History Table**: Optional. A table or view that lineage and usage read query history from, instead of Query Store or the plan-cache DMVs. For the required columns, see **Usage & Lineage Consideration** under [Requirements](#requirements).
 
 ![Include Synonyms and other Scope and Options settings](/public/images/connector2.0/metadata-ingestion/Database/connection-details/mssql-scope-options.png)
 
