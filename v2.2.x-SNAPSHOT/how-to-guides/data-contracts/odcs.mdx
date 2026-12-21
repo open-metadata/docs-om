@@ -119,7 +119,7 @@ The following tables list how an import treats each ODCS field. Each field is ei
 | `name` | Contract name. When it's missing, the name comes from the asset. |
 | `description.purpose`, `description.limitations`, `description.usage` | Contract description. Limitations and usage become headed sections. A plain-text `description` becomes the purpose. |
 | `schema` | Contract columns. See [Schema](#schema). |
-| `team` | Contract owners. See [Team and Roles](#team-and-roles). |
+| `team` | Contract owners and reviewers. See [Team and Roles](#team-and-roles). |
 | `roles` | Contract security policies. See [Team and Roles](#team-and-roles). |
 | `slaProperties` | Contract SLA. See [SLA Properties](#sla-properties). |
 | `quality` | Quality rules. See [Quality Rules](#quality-rules). |
@@ -166,16 +166,19 @@ The import compares the contract columns with the asset's columns or fields, as 
 
 ### Team and Roles
 
-OpenMetadata keeps the contract's owners, not the whole team. The team can be a list of members (ODCS v3.0) or an object with `members` (ODCS v3.1).
+OpenMetadata keeps the contract's owners and reviewers, not the whole team. The team can be a list of members (ODCS v3.0) or an object with `members` (ODCS v3.1).
 
 | ODCS field | In OpenMetadata |
 |---|---|
 | Team member with `role: owner` | Contract owner. The `username` or `name` must match an OpenMetadata user, or the `name` must match a team. Owners that don't match are reported and left out. |
-| Team member with any other role | Not imported. |
+| Team member with `role: reviewer` | Contract reviewer, since OpenMetadata 2.1.2. Reviewers are matched the same way as owners. Reviewers that don't match are reported and left out. |
+| Team member with any other role | Not imported, and reported as a warning. |
 | Other team and member fields, such as `description`, `dateIn`, and `dateOut` | Not imported. |
 | `roles[].role` | Access policy name on the contract's security section. A role named `classification-<value>` sets the data classification instead. |
 | `roles[].firstLevelApprovers` | Identities on that access policy. A single string or a list is accepted. |
 | `roles[].access`, `description`, `secondLevelApprovers`, `customProperties`, `id` | Not imported. |
+
+When you import with **Merge with Existing**, a file that lists no owners keeps the contract's owners. A file that lists no reviewers keeps its reviewers. Before OpenMetadata 2.1.2, such an import removed them.
 
 ### SLA Properties
 
@@ -276,10 +279,12 @@ The export is an ODCS v3.1.0 document that includes:
 
 - The contract's columns, as the properties of one schema object named after the asset.
 - Owners, as team members with `role: owner`.
+- Reviewers, as team members with `role: reviewer`.
+- The asset's data product and domain, as `dataProduct` and `domain`. A subdomain is written with its parent domain, for example `Sales.EU`. Since OpenMetadata 2.1.2, both are left out when the asset has none, or when you can't view the asset.
 - Security policies, as roles.
 - The SLA, as `slaProperties`. The refresh frequency is always exported as a `freshness` property, which other ODCS tools read.
 - Every stored quality rule, word for word.
-- The contract's other test cases, as ODCS rules. A test with an ODCS equivalent becomes a library or SQL rule. Any other test becomes a `type: custom` rule with `engine: openmetadata`, which recreates the same test case when imported.
+- The contract's other test cases, as ODCS rules. A test with an ODCS equivalent becomes a library or SQL rule. Any other test becomes a `type: custom` rule with `engine: openmetadata`, which recreates the same test case when imported. A row count test with a dynamic assertion has no fixed bounds. Since OpenMetadata 2.1.2, it's exported as a `type: custom` rule with `useDynamicAssertion`, so it imports back as a dynamic test.
 - The fields kept for export only.
 
 Fields the import left out aren't restored on export.
