@@ -1,0 +1,143 @@
+---
+title: Governance Workflows
+description: Change the settings of the nodes in OpenMetadata's built-in governance workflows, and choose what happens when no one else can approve a change.
+sidebarTitle: Governance Workflows
+canonical: "https://docs.open-metadata.org/v2.1.x/how-to-guides/data-governance/governance-workflows"
+---
+
+# Governance Workflows
+
+Governance workflows run steps automatically when an asset changes. For example, the built-in **Glossary Approval Workflow** sends a new or changed glossary term to its reviewers for approval.
+
+Only admins can open governance workflows. To find them, go to **Govern** > **Workflows**.
+
+## Edit Workflow Nodes
+
+OpenMetadata can't create a workflow or add, delete, or run nodes in the Workflow Builder. You can change the settings of the nodes in an existing workflow. Creating workflows and adding nodes are Collate features.
+
+To change a node's settings:
+
+1. Go to **Govern** > **Workflows**, and open the workflow.
+2. Click **Edit Workflow**. Workflows that tasks start, such as **Request Approval Task Workflow** and **Suggestion Task Workflow**, don't show **Edit Workflow**. You can view their nodes but not change them.
+3. Click the node, change its settings, and click **Save**.
+
+To discard your changes, click **Cancel** and confirm.
+
+The sections below describe each node that you can change and the built-in workflows that contain it.
+
+## Check Condition
+
+The **Check Condition** node checks whether the asset matches a set of rules. For example, the **Glossary Approval Workflow** uses it to check whether a glossary term has reviewers.
+
+To configure it:
+
+1. Open a workflow that contains a **Check Condition** node, such as **Glossary Approval Workflow** or **AI Asset Approval Workflow**. Click **Edit Workflow**, and click the node.
+2. Enter a **Display Name**. Optional: Enter a **Description**.
+3. In **Rules to Check**, build the rules that the asset must match.
+4. Click **Save**.
+
+The node has two output branches. The **True** branch runs when the asset matches the rules, and the **False** branch runs when it doesn't.
+
+## Set Action
+
+The **Set Action** node changes one field on the asset. For example, the **Glossary Approval Workflow** uses it to set a term's status to **Approved** after review.
+
+To configure it:
+
+1. Open a workflow that contains a **Set Action** node, such as **Glossary Approval Workflow** or **AI Asset Approval Workflow**. Click **Edit Workflow**, and click the node.
+2. Enter a **Display Name**. Optional: Enter a **Description**.
+3. In **Field Name**, select the field to change: **Tags**, **Description**, **Display Name**, **Glossary Terms**, **Tier**, **Status**, or **Certification**.
+4. In **Field Value**, enter or select the value. The control changes with the field, for example a list of glossary terms for **Glossary Terms**.
+5. Click **Save**.
+
+How the node changes each field:
+
+- **Tags and Glossary Terms**: The node adds the values to the asset as automated labels and keeps the existing ones. It replaces an existing tag only when the new tag is mutually exclusive with it. An empty value changes nothing.
+- **Tier**: The node replaces the asset's current tier. An empty value changes nothing.
+- **Description and Display Name**: The node replaces the current value.
+- **Certification**: The node replaces the current certification. An empty value clears it.
+- **Status**: The node sets the asset's status to **Draft**, **In Review**, **Approved**, **Rejected**, **Deprecated**, **Archived**, or **Unprocessed**.
+
+Set Action has no output branches.
+
+## Revert Changes
+
+The **Revert Changes** node undoes a change to an asset by restoring the asset to its last approved version. The **Glossary Approval Workflow** uses it on the rejected branch of its review step, so a rejected edit doesn't stay on the glossary term.
+
+To configure it:
+
+1. Open the **Glossary Approval Workflow**. Click **Edit Workflow**, and click the node.
+2. Enter a **Display Name**. The node has no other settings. The panel shows "This node will restore the entity back to its last approved version."
+3. Click **Save**.
+
+When the node runs:
+
+- **What it restores**: The most recent earlier version that was approved. If the asset has no approved version, OpenMetadata leaves the asset as it is.
+- **Who made the change**: OpenMetadata records the revert as made by the user who last updated the asset, or by `governance-bot` when no user is known.
+
+Revert Changes has no output branches.
+
+## Request Approval
+
+The **Request Approval** node creates an approval task and waits for a decision. On the canvas, the node is labeled **User Approval**. Use it when owners, reviewers, or named users must approve a change before the workflow continues.
+
+To configure it:
+
+1. Open a workflow that contains a **User Approval** node, such as **Glossary Approval Workflow** or **AI Asset Approval Workflow**. Click **Edit Workflow**, and click the node.
+2. Enter a **Display Name**. Optional: Enter a **Description**.
+3. Under **Approvers**, select **Owners**, **Reviewers**, or both. **Reviewers** is selected by default. For assets that don't support reviewers, owners act as approvers.
+4. Optional: In **Additional Approvers**, select specific users.
+5. Set **Approval Threshold** and **Rejection Threshold**, the number of approvals or rejections that decide the task. Both default to `1`.
+6. In **If no one else can approve**, choose what happens when the node finds no approver. For more information, see [When No One Else Can Approve](#when-no-one-else-can-approve).
+7. Click **Save**.
+
+The node has two output branches, **Approve** and **Reject**.
+
+### Thresholds Are Capped at the Users Who Can Vote
+
+OpenMetadata never lets a threshold exceed the number of users who can vote on the task. When the task is created:
+
+- **Requester excluded**: The person who made the change can't approve it, so OpenMetadata removes them from the assignees. If that leaves fewer assignees than the threshold, OpenMetadata lowers the threshold to the number of remaining assignees. For example, a threshold of 2 with an owner and a reviewer who is also the requester becomes 1.
+- **Both thresholds**: The cap applies to the **Approval Threshold** and the **Rejection Threshold**.
+- **Teams**: If the assignees include a team, OpenMetadata doesn't cap the threshold, because any member of the team can vote.
+- **Open tasks**: The cap applies when a task is created. A task that is already open keeps the threshold it started with.
+
+<Note>
+When the requester is one of two eligible approvers, a two-approval rule becomes one independent approval. To require two independent approvals, name enough approvers, for example a team or a third reviewer. You can also set **If no one else can approve** to **Assign to admins**.
+</Note>
+
+### When No One Else Can Approve
+
+The **If no one else can approve** setting of a **User Approval** node decides what happens when the node finds no approver for an asset, or when its only approver is the person who made the change. OpenMetadata never asks the person who made a change to approve it.
+
+The Workflow Builder shows this setting since OpenMetadata 2.0.11. In earlier 2.0 releases, you can set it only in the workflow definition.
+
+| Option | Stored value | What happens |
+|---|---|---|
+| **Approve automatically** (default) | `none` | The change is approved automatically, with no task. |
+| **Assign to admins** | `assignAdmins` | The task goes to the admins other than the person who made the change. If there are none, it goes to the asset's owners. |
+
+- **More than one approval step**: In a workflow that an asset change starts, each approval step creates its own task. With **Approve automatically**, a later step that finds no one to ask approves the change on its own.
+- **Workflows started by a task**: In a workflow that a task starts, such as **Suggestion Task Workflow**, the task is never approved automatically. There, **Approve automatically** shows as **Go to the asset's owners**: the task stays open and goes to the asset's owners, other than the person who made the change, if any.
+
+In the workflow definition, the setting is the `emptyAssigneeStrategy` field of the node's `assignees` configuration:
+
+```json
+{
+  "assignees": {
+    "addReviewers": true,
+    "addOwners": false,
+    "emptyAssigneeStrategy": "assignAdmins"
+  }
+}
+```
+
+For more information about upgrading to this setting, see [Governance Workflows](/v2.0.x/deployment/upgrade/breaking-changes/data-governance#governance-workflows) in the breaking changes.
+
+## Verify the Workflow
+
+Test a changed workflow with a non-production asset:
+
+1. Create or change an asset that the workflow applies to, for example a glossary term for the **Glossary Approval Workflow**.
+2. Confirm that the workflow starts, and that an approval task goes to the expected approvers.
+3. Approve or reject the task, and confirm that the asset ends with the expected status.

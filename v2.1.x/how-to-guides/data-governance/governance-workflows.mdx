@@ -33,7 +33,7 @@ If **Include Fields** is empty, any supported common or entity-specific field ca
 
 Use the Table `columns` field to respond when a custom property on any column changes.
 
-1. Go to **Govern** > **Workflows**, create or edit a workflow, and select the start node.
+1. Go to **Governance** > **Workflows**, create or edit a workflow, and select the start node.
 2. Under **Data Asset**, select **Table**. Select **Dashboard Data Model** instead when the custom property belongs to a dashboard data model column.
 3. Set **Trigger Type** to **Event Based**.
 4. Under **Include Fields**, select `columns`.
@@ -103,6 +103,54 @@ An event-based start node has an **Approval Mode** setting with two options. **D
 
 In an Enforce workflow, a **User Approval** task decides each held edit. Approving the task publishes the held edit, and rejecting it discards the edit. For the requester and reviewer experience, see [Approval-Gated Changes](/v2.1.x/how-to-guides/data-governance/approval-gated-changes).
 
+## Start a Workflow From Bot Changes
+
+By default, a change that a bot makes doesn't start an event-based workflow, and an Enforce workflow doesn't hold it. To have a bot's changes reviewed, for example a bot that proposes glossary terms, list the bot in **Triggering Bots** on the start node. This setting is available since OpenMetadata 2.1.2.
+
+- **Default mode**: A change by a listed bot runs the workflow, the same way a person's change does.
+- **Enforce mode**: An edit by a listed bot is held for review as a change request. For more information, see [Approval-Gated Changes](/v2.1.x/how-to-guides/data-governance/approval-gated-changes).
+- **Bots you can list**: Only bots that an admin created. System bots, such as `ingestion-bot` and `governance-bot`, and the bots of applications can't be listed. The picker hides them, and saving a workflow that lists one fails.
+- **Workflow automation**: A change that a workflow makes as `governance-bot` never starts a workflow, whatever the list contains.
+- **Deleted bots**: A listed bot that is deleted later starts nothing, and it doesn't block other edits to the workflow.
+
+The list is empty by default, so existing workflows behave as before.
+
+To let a bot start a workflow:
+
+1. Go to **Governance** > **Workflows**, open the workflow, and click **Edit Workflow**.
+2. Select the start node, and make sure **Trigger Type** is **Event Based**.
+3. Under **Triggering Bots**, select the bots whose changes should start the workflow.
+
+    <img src="/public/images/how-to-guides/governance/workflows/triggering-bots.png" width="450" alt="Start Node Configuration panel with Trigger Type set to Event Based and the Triggering Bots list open" />
+
+4. Save the workflow.
+
+In the workflow definition, the list is the `triggeringBots` field of an `eventBasedEntity` trigger's `config`:
+
+```json
+{
+  "trigger": {
+    "type": "eventBasedEntity",
+    "config": {
+      "entityTypes": ["glossaryTerm"],
+      "events": ["Created", "Updated"],
+      "triggeringBots": ["glossary-proposal-bot"]
+    }
+  }
+}
+```
+
+## Workflows Start on Inherited Changes
+
+Some fields of an asset come from its parent, for example the owners that a glossary term inherits from its glossary. Since OpenMetadata 2.1.2, when such a field changes on the parent, event-based workflows also start for the assets that inherit it:
+
+- **Which workflows start**: Workflows in **Default** approval mode that listen to **Updated**. The workflow reads the asset with its inherited values. **Include Fields**, **Exclude Fields**, and the filter apply as if the asset itself had changed. You can't turn this off.
+- **Which workflows don't start**: Workflows that listen only to **Created**, and Enforce workflows.
+- **Decided assets stay decided**: A workflow that sets an asset's status, such as the glossary term approval workflow or a lifecycle workflow, doesn't start for an asset whose review already ended (**Approved**, **Rejected**, **Deprecated**, or **Archived**). Workflows that don't set the status still start.
+- **Who made the change**: Nobody edited the asset itself, so the run acts as `governance-bot`. A condition such as "updated by a reviewer" sees `governance-bot`, not the person who edited the parent.
+
+Existing workflows start on inherited changes after the upgrade without any change.
+
 ## Approval Task Thresholds and Voting
 
 A **User Approval** task can require more than one approver. The **Approval Threshold** is the number of approvals the task needs, and the **Rejection Threshold** is the number of rejections that closes it as rejected.
@@ -142,7 +190,7 @@ Workflows that already exist record decisions after you upgrade. You don't need 
 
 ### When No One Else Can Approve
 
-The **If no one else can approve** setting of a **User Approval** node decides what happens when the node finds no approver for an asset, or when its only approver is the person who made the change. OpenMetadata never asks the person who made a change to approve it. Available since OpenMetadata 2.1.2.
+The **If no one else can approve** setting of a **User Approval** node decides what happens when the node finds no approver for an asset, or when its only approver is the person who made the change. OpenMetadata never asks the person who made a change to approve it. This setting is available since OpenMetadata 2.1.2.
 
 | Option | Stored value | What happens |
 |---|---|---|
@@ -178,6 +226,31 @@ The default `SuggestionTaskWorkflow` uses `serviceAndDomainOwners`, so a suggest
 
 An API call or a workflow exported before 2.1.2 that still sends `cascadeOwners` is rejected with a 400 error. Remove the field from such payloads.
 </Warning>
+
+### Proposed Changes Since the Approval Started
+
+Since OpenMetadata 2.1.2, the **Proposed Changes** card of an approval task lists every change made to the asset since its approval cycle began, not only the latest edit. Rejecting the task undoes the reviewed changes, newest first. It also returns the asset's status to the decision recorded before the cycle began, or to **Rejected** when there is none.
+
+If OpenMetadata can't read the whole history of the cycle, for example because the cycle has more than 200 versions, the card shows the warning "Part of this approval cycle's history could not be read, so earlier changes may be missing from this list."
+
+### Approval Assignees Follow Inherited Changes
+
+Since OpenMetadata 2.1.2, an open approval task follows changes to the people it is assigned through. When an asset's owners or reviewers change, or the asset moves to another parent or glossary, OpenMetadata recalculates in the background the assignees of the open approval tasks for that asset and for the assets under it.
+
+- **Which tasks**: Only approval steps of workflows that start from asset changes. Tasks of workflows that a task starts, such as description or suggestion requests, and tasks created by hand keep their assignees.
+- **Reassigned tasks**: A task that someone reassigned by hand keeps its assignees.
+- **Votes**: Votes already cast stay. The approval and rejection thresholds are recalculated for the new assignees.
+- **Nobody left**: When the step's rule finds nobody, the step's **If no one else can approve** setting decides, as it did when the task opened.
+- **CSV import**: A change made by CSV import doesn't update these tasks.
+
+### Approval Tasks When a Workflow Is Suspended or Deleted
+
+Since OpenMetadata 2.1.2, suspending a workflow stops new runs only:
+
+- **Open runs finish**: A run that already started keeps going, so its approval tasks can still be approved or rejected, and the run finishes as the workflow defines.
+- **New runs**: While the workflow is suspended, changes don't start it, and starting it manually is refused.
+- **Soft delete**: Soft-deleting a workflow that has open runs suspends it the same way, so those runs can finish. A soft delete still cancels the workflow's change requests. Only a hard delete removes open runs.
+- **Restore**: Restoring a soft-deleted workflow resumes it, unless it was suspended before the delete.
 
 ## Edit Workflow Nodes
 
