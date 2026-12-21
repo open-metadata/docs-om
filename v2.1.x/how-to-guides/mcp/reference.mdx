@@ -104,6 +104,17 @@ Three rules are easy to get silently wrong with this tool:
 - **Governance Entities**: `metric`, `glossary`, `glossaryTerm`
 - **Data Quality Entities**: `testCase`, `testSuite`, `testCaseResult`
 
+**Lifecycle times**: Since OpenMetadata 2.1.2, the response includes `lifeCycle` by default when the source reports it. The stages are `created`, `updated`, and `accessed`. Each stage has a `timestamp` in epoch milliseconds and a `utc` date in ISO 8601 format. `lifeCycle.updated` is when the asset's data last changed at the source, as read on the latest ingestion run. `updatedAt` is when its metadata last changed in OpenMetadata.
+
+**Filter by lifecycle time**: Range filters on `lifeCycle` timestamps match in `queryFilter`. For example, to find assets whose data hasn't changed at the source for 30 days:
+
+```json
+{"range": {"lifeCycle.updated.timestamp": {"lt": "now-30d"}}}
+```
+
+A range filter never matches an asset with no `lifeCycle`, such as a view or an asset whose connector doesn't report it.
+
+
 **Examples**
 
 **Basic Search**:
@@ -314,6 +325,9 @@ Retrieve detailed information about a specific entity, with optional business co
 | `query` | string | No | Focuses the `context` and `content` sections on one question. Ignored by the other sections. |
 | `format` | string | No | Rendering for the `context` and `content` sections: `markdown` (default) or `json`. |
 | `passages` | integer | No | How many passages the `content` section returns when `query` is set (1-10, default 3). |
+
+**Lifecycle times**: Since OpenMetadata 2.1.2, the response includes `lifeCycle` by default when the source reports it. The stages are `created`, `updated`, and `accessed`. Each stage has a `timestamp` in epoch milliseconds and a `utc` date in ISO 8601 format. `lifeCycle.updated` is when the asset's data last changed at the source, as read on the latest ingestion run. `updatedAt` is when its metadata last changed in OpenMetadata.
+
 
 **Examples**
 
@@ -572,6 +586,9 @@ Large lineage results can span several MCP responses. The MCP client is responsi
 4. Repeat until `hasMore` is `false` or `nextCursor` is absent.
 
 Stopping after the first response can produce an incomplete lineage result. The MCP server does not request subsequent pages for the client.
+
+**Deleted assets**: Since OpenMetadata 2.1.2, an edge whose source or target asset is soft-deleted stays in the graph. That end of the edge has `fromDeleted: true` or `toDeleted: true`.
+
 
 **Examples**
 
@@ -834,6 +851,8 @@ Create new entities of any registered type, discover what an entity type require
 | `entityType` | string | Yes | Type of entity to patch (e.g., `table`, `glossaryTerm`) |
 | `fqn` | string | Yes | Fully qualified name of the entity to patch |
 | `patch` | string | Yes | JSON Patch operations array as a JSON string. Each operation has `op` (`add`/`remove`/`replace`), `path`, and `value` |
+
+**Response**: Since OpenMetadata 2.1.2, the response confirms the write instead of returning the whole entity. It has the entity's `id`, `name`, `fullyQualifiedName`, `entityType`, `version`, `updatedAt`, and `_operation`. It also lists the changed fields and the new values of changed top-level fields. A changed field without a value was removed, or is too large to repeat, such as `columns` or `extension`. To read the full entity, call `get_entity_details`.
 
 **Changes held for approval**: An approval workflow can hold the change instead of applying it. The response then has `_operation: "pendingApproval"` and a `changeRequestId`, and the entity is unchanged until a reviewer approves. Tell the user the change was submitted for approval, not applied.
 
