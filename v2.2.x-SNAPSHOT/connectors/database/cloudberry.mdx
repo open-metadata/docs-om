@@ -28,7 +28,7 @@ Configure and schedule Cloudberry metadata, profiler, and data quality workflows
 
 Connect to the Apache Cloudberry coordinator using its PostgreSQL-compatible protocol. Ingest databases, schemas, columns, regular tables, partitioned tables, external tables, foreign tables, views, and materialized views.
 
-Partitioned tables are represented by their parent table with partition metadata. Child partitions are excluded from the table list. The connector also records distribution keys and table compression settings. View lineage is extracted from view definitions after metadata ingestion.
+Partitioned tables are represented by their parent table. Child partitions are excluded from the table list. Partition column details are omitted when any partition key uses an expression. The connector also records distribution keys and table compression settings. View lineage is extracted from view definitions after metadata ingestion.
 
 ## Requirements
 
@@ -110,10 +110,14 @@ Under **Scope & Options**, leave **Ingest All Databases** disabled to scan only 
 Expand **Advanced Config** when you need TLS or driver overrides:
 
 - **Connection Scheme**: `postgresql+psycopg2`.
-- **SSL Mode**: `disable`, `allow`, `prefer`, `require`, `verify-ca`, or `verify-full`. `require` requires encryption. `verify-ca` also validates the server certificate; `verify-full` additionally verifies its hostname.
+- **SSL Mode**: `disable`, `allow`, `prefer`, `require`, `verify-ca`, or `verify-full`. `require` requires encryption. `verify-ca` also validates the server certificate; `verify-full` additionally verifies its hostname. Both verification modes require **CA Certificate**.
 - **CA Certificate**: Upload or paste the PEM-encoded CA certificate for server certificate validation. Supply certificate contents, not a path on your workstation. With `verify-full`, use a coordinator hostname that matches the server certificate.
 - **Connection Options**: Optional key-value parameters for the SQLAlchemy connection URL.
 - **Connection Arguments**: Optional driver arguments, such as `connect_timeout: 10`.
+
+When supplying certificate contents, select an enabled **SSL Mode**. The connector rejects certificate settings if **SSL Mode** is unset or `disable`.
+
+Set the target database through **Database**. The `database` and `dbname` entries in **Connection Options** or **Connection Arguments** can't override the database selected by the connector.
 
 The local test deployment shown below has TLS disabled. For a TLS-enabled deployment, select the mode required by your server and supply its CA certificate when needed.
 
@@ -162,7 +166,7 @@ The **Database**, **Schema**, and **Table** sections control ingestion for the c
 Template databases, `information_schema`, and `gp_toolkit` are excluded by default. The connector also skips internal `pg_*` schemas. Table filters apply to tables and views. Child partitions aren't ingested as separate tables.
 
 <Note>
-**Ingest All Databases** is disabled by default, so only the initial database is scanned. Database filters narrow discovery when this option is enabled. They don't enable discovery of other databases by themselves.
+**Ingest All Databases** is disabled by default, so the configured initial database is always selected regardless of database filters. Database filters apply when this option is enabled. Databases without `CONNECT` access, or whose connection fails, are skipped.
 </Note>
 
 ![Cloudberry schema exclusions and Create and Deploy action in the ingestion scope step](/public/images/v2.2.x-SNAPSHOT/connectors/cloudberry/metadata-scope.jpg)

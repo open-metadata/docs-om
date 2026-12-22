@@ -69,7 +69,7 @@ Create a YAML configuration that connects to Cloudberry and sends metadata to Op
 
 ### 1. Define the YAML Config
 
-Set `CLOUDBERRY_HOST_PORT`, `CLOUDBERRY_DATABASE`, `CLOUDBERRY_USERNAME`, and `CLOUDBERRY_PASSWORD` in the ingestion environment. For certificate validation, also set `CLOUDBERRY_CA_CERTIFICATE` to the PEM certificate contents and uncomment `sslConfig`.
+Set `CLOUDBERRY_HOST_PORT`, `CLOUDBERRY_DATABASE`, `CLOUDBERRY_USERNAME`, and `CLOUDBERRY_PASSWORD` in the ingestion environment. For certificate and hostname validation, set `sslMode: verify-full`, set `CLOUDBERRY_CA_CERTIFICATE` to the PEM certificate contents, and uncomment `sslConfig`.
 
 In the shared workflow configuration below, replace the example server URL and `{bot_jwt_token}` with your OpenMetadata API URL and ingestion bot token.
 
@@ -131,7 +131,7 @@ Set the connection **type** to `Cloudberry`.
 
 <ContentSection id={9} title="SSL Configuration" lines="14-15">
 
-**sslConfig**: For certificate validation, set **caCertificate** to the PEM-encoded CA certificate contents. The connector materializes them in the ingestion runtime. Don't supply a path on your workstation. With `verify-full`, use a coordinator hostname matching the server certificate.
+**sslConfig**: For `verify-ca` or `verify-full`, **caCertificate** is required and must contain the PEM-encoded CA certificate. The connector materializes certificate contents in the ingestion runtime. Don't supply a path on your workstation. Certificate settings require an explicit `sslMode` other than `disable`. With `verify-full`, use a coordinator hostname matching the server certificate.
 
 </ContentSection>
 
@@ -155,13 +155,13 @@ Set the connection **type** to `Cloudberry`.
 
 <ContentSection id={13} title="Database Filter Pattern" lines="20-22">
 
-**databaseFilterPattern**: Include or exclude databases with regular expressions. Template databases are excluded by default.
+**databaseFilterPattern**: Include or exclude databases with regular expressions when `ingestAllDatabases` is enabled. Template databases are excluded by default. With `ingestAllDatabases: false`, the configured initial database is always selected regardless of these filters.
 
 </ContentSection>
 
 <ContentSection id={14} title="Schema Filter Pattern" lines="23-25">
 
-**schemaFilterPattern**: Include or exclude schemas with regular expressions. `information_schema` and `gp_toolkit` are excluded by default. The connector also skips internal `pg_*` schemas.
+**schemaFilterPattern**: Include or exclude schemas with regular expressions. The default exclusions are `^information_schema$`, `^gp_toolkit$`, and `^pg_.*`. The connector also skips internal schemas during discovery.
 
 </ContentSection>
 
@@ -218,7 +218,7 @@ source:
       #   excludes: ['^template1$', '^template0$']
       # schemaFilterPattern:
       #   includes: []
-      #   excludes: ['^information_schema$', '^gp_toolkit$']
+      #   excludes: ['^information_schema$', '^gp_toolkit$', '^pg_.*']
       # tableFilterPattern:
       #   includes: []
       #   excludes: ['^tmp_.*']
@@ -233,6 +233,12 @@ source:
 </CodePanel>
 
 </CodePreview>
+
+### Cloudberry Ingestion Behavior
+
+Set the initial database through `source.serviceConnection.config.database`. The `database` and `dbname` entries in `connectionOptions` or `connectionArguments` can't override the database selected for an operation. With `ingestAllDatabases: true`, databases without `CONNECT` access, or whose connection fails, are skipped.
+
+With `markDeletedTables: true`, Cloudberry marks missing tables and views as soft-deleted in the OpenMetadata catalog only after their schema's table and view inventories complete successfully. Both `includeTables` and `includeViews` must be enabled. Failed or partial inventories skip cleanup for that schema. A discovered table is retained if extracting its details fails.
 
 <IngestionCli />
 
