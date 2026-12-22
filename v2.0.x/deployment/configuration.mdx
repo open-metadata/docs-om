@@ -207,6 +207,7 @@ cache:
   entityTtlSeconds: ${CACHE_ENTITY_TTL:-172800}
   relationshipTtlSeconds: ${CACHE_RELATIONSHIP_TTL:-172800}
   tagTtlSeconds: ${CACHE_TAG_TTL:-172800}
+  compressionThresholdBytes: ${CACHE_COMPRESSION_THRESHOLD_BYTES:-0}
   redis:
     url: ${CACHE_REDIS_URL:-redis://localhost:6379}
     authType: ${CACHE_REDIS_AUTH_TYPE:-NONE}
@@ -219,6 +220,7 @@ cache:
 |---------|-------------|
 | `provider` | `none` (default) turns the cache off. `redis` turns it on. |
 | `entityTtlSeconds`, `relationshipTtlSeconds`, `tagTtlSeconds` | How long cached entries are kept, in seconds. The default is 172800 (48 hours). |
+| `compressionThresholdBytes` | Compresses cached entities that are at least this many bytes. The default is `0`, which turns compression off. Available since 2.0.11. For more information, see [Compress Cached Entries](#compress-cached-entries). |
 | `redis.url` | Connection URL of the Redis endpoint, for example `redis://localhost:6379`. |
 | `redis.authType` | How the server signs in to Redis. The default is `NONE`. |
 | `redis.database` | Redis database index. |
@@ -257,6 +259,16 @@ redis-cli CONFIG SET maxmemory-policy allkeys-lfu
 ```
 
 On a managed Redis service, set the same values in the service's parameter group or settings.
+
+### Compress Cached Entries
+
+Since OpenMetadata 2.0.11, the server can compress large cached entities, which uses less Redis memory. Compression is off by default.
+
+<Warning>
+Turn on compression only after every server runs 2.0.11 or later. An earlier server can't read compressed entries. It logs a warning, discards the entry, and reads the entity from the database.
+</Warning>
+
+To turn it on, set `CACHE_COMPRESSION_THRESHOLD_BYTES` to `2048` on every server and restart them. The server then compresses entities of 2048 bytes or more.
 
 ### Lower the Cache TTL
 
