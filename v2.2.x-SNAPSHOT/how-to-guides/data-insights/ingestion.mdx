@@ -52,6 +52,26 @@ This will successfully install the Data Insights application. Click on **Configu
 
 Navigate to the Insights page. You should see your [Data Insights Reports](/v2.2.x-SNAPSHOT/how-to-guides/data-insights/report). Note that if you have just deployed OpenMetadata, App Analytics data might not be present. App Analytics data is fetched from the previous day (UTC).
 
+## Troubleshooting
+
+### Data Insights Fails Within Seconds with 413 Request Entity Too Large
+
+If the Data Insights application succeeds on some runs and then fails within a few seconds on later runs, the end of the run log might show no error. The real error is in the middle of `openmetadata.log` on the server, and the server can log it at the `DEBUG` level. Search the log for `OpenSearchIndexSink` or `413`. The message looks like this:
+
+```
+OpenSearchIndexSink - Issue in Sink to OpenSearch: method [POST], URI [/_bulk?refresh=true],
+status line [HTTP/1.1 413 Request Entity Too Large]
+```
+
+The error `413` means OpenSearch rejected a bulk request because it was larger than the size OpenSearch accepts. To fix it, send smaller requests. Use one or both of these options:
+
+- **Lower the batch size**: Go to **Settings** > **Features** > **Applications** and open **Data Insights**. On the **Configuration** tab, lower **Batch Size** from 100 to 10, and then save. Click **Run now** to run the application again.
+- **Lower the payload size**: Set the `ELASTICSEARCH_PAYLOAD_BYTES_SIZE` server setting (`elasticsearch.payLoadSize` in `openmetadata.yaml`) to a value below the request size your OpenSearch cluster accepts, and then restart the server. It's the maximum size, in bytes, of one bulk request that the Data Insights application sends. The default is `10485760` (10 MB). This setting is separate from the **Payload Size** option of the Search Indexing application.
+
+<Warning>
+Running a backfill or turning on **Recreate DataInsights DataAssets Index** doesn't fix this error. Recreating the index also deletes your DataAssets, so you need a backfill afterward.
+</Warning>
+
 <Card title="Key Performance Indicators (KPI)" href="/v2.2.x-SNAPSHOT/how-to-guides/data-insights/kpi" >
     Define the KPIs and set goals for documentation, and ownership.
   </Card>

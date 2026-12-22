@@ -87,6 +87,36 @@ blocks=$(jq -n --arg head "${head}${detail}" --arg summary "$(esc <<< "$summary"
      + (if ($all | length) > 100 then [ {type: "context", elements: [cell("and " + (($all | length) - 100 | tostring) + " more, see the run")]} ] else [] end)
      + (if $link != "" then [ {type: "context", elements: [cell($link)]} ] else [] end))')
 
+# Table mode (SLACK_TABLE=1, Major Release Watcher): a fixed five-row table
+# (run status, date, PRs merged to main, docs required, issue link) built from
+# slack-stats.json, which watcher-notify.sh writes next to the report file.
+if [ "${SLACK_TABLE:-}" = "1" ]; then
+  stats="{}"
+  [ -n "$REPORT" ] && [ -s "$(dirname "$REPORT")/slack-stats.json" ] && stats=$(cat "$(dirname "$REPORT")/slack-stats.json")
+  if [ "$failed" = "true" ]; then status=":x: Failed"; else status=":white_check_mark: Passed"; fi
+  [ "${DRY_RUN:-}" = "true" ] && status="${status} (dry run)"
+  rdate=$(jq -r '.date // empty' <<< "$stats"); [ -n "$rdate" ] || rdate=$(TZ=Asia/Kolkata date +'%Y-%m-%d %H:%M IST')
+  prs=$(jq -r '.prs_merged // "-"' <<< "$stats")
+  docs=$(jq -r '.docs_required // "-"' <<< "$stats")
+  iurl=$(jq -r '.issue_url // empty' <<< "$stats")
+  if [ -n "$iurl" ]; then issue="<${iurl}|#${iurl##*/}>"
+  elif [ "${DRY_RUN:-}" = "true" ]; then issue="None (dry run)"
+  elif [ "$docs" = "0" ]; then issue="None (no new docs needed)"
+  else issue="-"; fi
+  plain="${head}${detail}"$'\n'"Run status: ${status} | Date: ${rdate} | PRs merged to main: ${prs} | Docs required: ${docs} | Issue: ${issue}"
+  blocks=$(jq -n --arg head "*${NAME}* (${REPO#*/})${ver}${mode}${detail}" --arg status "$status" --arg date "$rdate" \
+      --arg prs "$prs" --arg docs "$docs" --arg issue "$issue" --arg link "$link_line" '
+    def cell($t): {type: "mrkdwn", text: $t};
+    [ {type: "section", text: cell($head)},
+      {type: "section", fields: [
+        cell("*Run status*"), cell($status),
+        cell("*Date of run*"), cell($date),
+        cell("*PRs merged to main*"), cell($prs),
+        cell("*Docs required*"), cell($docs),
+        cell("*Issue*"), cell($issue) ]} ]
+    + (if $link != "" then [ {type: "context", elements: [cell($link)]} ] else [] end)')
+fi
+
 if [ "${PRINT_ONLY:-}" = "1" ]; then
   printf '%s\n\n--- blocks ---\n%s\n' "$plain" "$(jq -c . <<< "$blocks")"; exit 0
 fi

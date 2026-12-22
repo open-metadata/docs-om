@@ -33,348 +33,171 @@ Complete the following steps to configure LDAP SSO.
 
 5. Click **Save** to finish the SSO configuration.
 
+<Warning>
+Saving a new SSO configuration signs you out and redirects you to the login page. Run **Test Login** and sign in successfully before you save. A configuration that can't sign you in locks you out. If **Test Login** hasn't passed, the form shows a warning with a **Save anyway** button.
+</Warning>
+
 ## Configuration Fields
 
-This section lists all fields in the order they appear in the OpenMetadata SSO configuration form.
+This section lists the fields in the order they appear in the OpenMetadata SSO configuration form. Click **Show Hint** at the top of the form to display the field help beside the form.
 
-### General Configuration
+### Basic Configuration
 
-Configure the connection to your LDAP server and how OpenMetadata maps LDAP users and groups.
+Set the name that identifies this SSO configuration.
 
-#### Provider Name
+| Field | Description | Example |
+|---|---|---|
+| **Provider Name** | A human-readable name for this SSO configuration. It identifies the configuration in logs and the UI and doesn't affect authentication. | `Company LDAP`, `Active Directory`, `OpenLDAP` |
 
-- **Definition**: A human-readable name for this LDAP SSO configuration instance.
-- **Example**: `Company LDAP`, `Active Directory`, `OpenLDAP`
-- **Why it matters**: Helps identify this SSO configuration in logs and user interfaces.
-- **Note**: This is a display name and doesn't affect authentication functionality.
+### Client Configuration
 
-#### Enable Self Signup
+Control whether new users can sign up through SSO.
 
-- **Definition**: Allows users to automatically create OpenMetadata accounts on their first LDAP login.
-- **Options**: Enabled | Disabled
-- **Example**: Enabled
-- **Why it matters**: Controls whether new LDAP users are auto-provisioned in OpenMetadata.
-- **Note**: Disable for stricter access control.
+| Field | Description | Default |
+|---|---|---|
+| **Enable Self Sign Up** | Lets users create an OpenMetadata account automatically on their first LDAP login. Turn it off for stricter access control. | On |
 
-#### LDAP Host
+### LDAP Configuration
 
-- **Definition**: Hostname or IP address of your LDAP server (without scheme).
-- **Example**: `ldap.company.com` or `192.168.1.10`
-- **Why it matters**: This is the server OpenMetadata will connect to for authentication.
-- **Note**: Do not include `ldap://` or `ldaps://`.
+The **LDAP Configuration** card groups the connection, lookup, role mapping, and trust store settings.
 
-#### LDAP Port
+#### Connection
 
-- **Definition**: Port number for the LDAP server connection.
-- **Example**: `389` (standard LDAP), `636` (LDAPS)
-- **Why it matters**: Must match your LDAP server's configured port.
-- **Note**:
-  - Standard LDAP: `389`
-  - Secure LDAP (LDAPS): `636`
+Set how OpenMetadata connects to the LDAP server.
 
-#### Max Pool Size
+| Field | Description | Default or example |
+|---|---|---|
+| **LDAP Host** (required) | The hostname or IP address of your LDAP server, without a scheme. Don't include `ldap://` or `ldaps://`. | `ldap.company.com` or `192.168.1.10` |
+| **LDAP Port** (required) | The port of the LDAP server. It must match your server's configured port. Use `389` for standard LDAP and `636` for secure LDAP (LDAPS). | `389` or `636` |
+| **Max Pool Size** | The number of connections in the LDAP connection pool. Higher values support more concurrent users but use more resources. | `3` |
+| **Is Full Dn** | Whether users must log in with their full Distinguished Name (DN). When off, users log in with the username only. When on, they must enter the full DN, for example `cn=john,ou=users,dc=company,dc=com`. | Off |
+| **Admin Principal DN** (required) | The Distinguished Name of the LDAP admin user with search capabilities. OpenMetadata uses this account to search for and authenticate users. It needs read access to user and group entries. | `cn=admin,ou=system,dc=company,dc=com` |
+| **Admin Password** (required) | The password of the LDAP admin user. Use a dedicated service account and store the password securely, for example in a secret manager. | |
+| **SSL Enabled** | Uses LDAPS (secure LDAP) for the connection, which encrypts communication between OpenMetadata and the LDAP server. It is typically used with port `636`. | Off |
 
-- **Definition**: Maximum number of concurrent connections in the LDAP connection pool.
-- **Default**: 3
-- **Example**: 5
-- **Why it matters**: Controls connection performance and resource usage.
-- **Note**: Higher values support more concurrent users but use more resources.
+#### User and Group Lookup
 
-#### Full DN Required
-
-- **Definition**: Whether users must log in using their full Distinguished Name (DN).
-- **Default**: false
-- **Example**: false
-- **Why it matters**: Affects user experience: full DN login is more complex.
-- **Note**:
-  - `false`: Users can log in with username only.
-  - `true`: Requires full DN (for example, `cn=john,ou=users,dc=company,dc=com`).
+Tell OpenMetadata where to find users and groups, and which attributes to read.
 
-#### Admin Principal DN
+| Field | Description | Example |
+|---|---|---|
+| **User Base DN** (required) | The base DN where user accounts are located. It must contain all users who need access to OpenMetadata. | `ou=users,dc=company,dc=com` |
+| **Group Base DN** | The base DN where group objects are located. It is used for group-based authorization and role mapping. It is optional if you don't use LDAP groups. | `ou=groups,dc=company,dc=com` |
+| **Admin Role Name** | A special marker that grants admin privileges when it appears as a role in **Auth Roles Mapping**. It is not an LDAP group name. | `Admin` |
+| **All Attribute Name** | The wildcard that retrieves all attributes of LDAP group objects. Always use `*`. OpenMetadata uses it internally and it rarely needs to change. | `*` |
+| **Mail Attribute Name** (required) | The LDAP attribute that contains user email addresses. OpenMetadata searches for users by email and uses it as the primary identifier. It derives the username as the part before `@`. | `mail` |
+| **Group Attribute Name** | The attribute that identifies group objects. With **Group Attribute Value**, it creates the filter `(groupAttributeName=groupAttributeValue)`. | `objectClass` |
+| **Group Attribute Value** | The value of the group attribute that identifies group objects. Common values are `groupOfNames`, `groupOfUniqueNames`, and `posixGroup`. | `groupOfNames` |
+| **Group Member Attribute Name** | The attribute in group objects that lists the members. OpenMetadata checks whether a user is a member by looking for the user's DN in it. | `member` |
+| **Recursive Group Membership** | Resolves nested group memberships. Turn it on for Active Directory with nested security groups. Without it, OpenMetadata evaluates only direct memberships. | Off |
 
-- **Definition**: Distinguished Name of the LDAP admin user with search capabilities.
-- **Example**: `cn=admin,ou=system,dc=company,dc=com`
-- **Why it matters**: OpenMetadata uses this account to search for and authenticate users.
-- **Note**: This user needs read access to user and group entries.
-
-#### Admin Password
-
-- **Definition**: Password for the LDAP admin user.
-- **Example**: `adminPassword123`
-- **Why it matters**: Required for OpenMetadata to authenticate as the admin user.
-- **Note**: Store securely (for example, in a secret manager). Use a dedicated service account.
+- **Mail Attribute Name**: This is the most important LDAP field. If it is wrong, authentication fails. Active Directory typically uses `mail` or `userPrincipalName`. OpenLDAP typically uses `mail` or `email`.
+- **Group Member Attribute Name**: Use `member` for `groupOfNames`, `uniqueMember` for `groupOfUniqueNames`, and `memberUid` for `posixGroup`.
+- **Group Attribute Name** and **Group Attribute Value**: Open a group object in your directory browser to find which attribute identifies the group type.
 
-#### SSL Enabled
-
-- **Definition**: Whether to use LDAPS (secure LDAP) for the connection.
-- **Default**: false
-- **Example**: true
-- **Why it matters**: Encrypts communication between OpenMetadata and the LDAP server.
-- **Note**:
-  - `true`: Use LDAPS (typically port 636).
-  - `false`: Use plain LDAP (typically port 389).
+#### Role Mapping
 
-#### User Base DN
+Map LDAP groups to OpenMetadata roles.
 
-- **Definition**: Base Distinguished Name where user accounts are located.
-- **Example**: `ou=users,dc=company,dc=com`
-- **Why it matters**: Tells OpenMetadata where to search for user accounts in the directory.
-- **Note**: Should contain all users who need access to OpenMetadata.
+| Field | Description | Example |
+|---|---|---|
+| **Auth Roles Mapping** | Maps LDAP groups to OpenMetadata roles. Click **Add LDAP Group Mapping**, enter the **LDAP Group DN**, and select the **OpenMetadata Roles**. | `cn=admins,ou=groups,dc=company,dc=com` mapped to `Admin` |
+| **Auth Reassign Roles** | The roles that OpenMetadata re-evaluates and reassigns on every login. | `Admin`, `DataConsumer` |
 
-#### Group Base DN
+- **Auth Roles Mapping**: Use the full LDAP group DN, map to existing OpenMetadata role names, and use the **Admin Role Name** value to grant admin privileges.
+- **Auth Reassign Roles**: Only the roles in this list are applied from **Auth Roles Mapping**. A mapped role that isn't in the list isn't assigned.
+  - Use `*` (the **All Attribute Name** value) to let LDAP control all roles. At each sign-in, the user's roles are replaced with the roles that their groups map to. Roles that an admin assigned in OpenMetadata are removed.
+  - Add the **Admin Role Name** value, for example `Admin`, so that admin access follows LDAP. Without it, LDAP never grants or removes admin access.
+  - Roles that aren't in the list, such as roles an admin assigned by hand, are kept.
+  - An empty list means no mapped roles are applied.
+  - Group changes take effect at the user's next sign-in.
 
-- **Definition**: Base Distinguished Name where group objects are located.
-- **Example**: `ou=groups,dc=company,dc=com`
-- **Why it matters**: Used for group-based authorization and role mapping.
-- **Note**: Optional if not using LDAP groups for authorization.
+#### Trust Store
 
-#### Admin Role Name
+These fields configure how OpenMetadata validates the certificates of your LDAP server for LDAPS connections.
 
-- **Definition**: Special marker used in role mapping to grant admin privileges.
-- **Example**: `Admin`
-- **Why it matters**: When this value appears in Auth Roles Mapping, users receive admin access instead of having a role created.
-- **Note**:
-  - This is **not** an LDAP group name. It is a special string used as a value in **Auth Roles Mapping**.
-  - Example: Map `cn=admins,ou=groups,dc=company,dc=com` → `["Admin"]` to grant admin privileges.
+| Field | Description | Example |
+|---|---|---|
+| **Truststore Format** | The format of the truststore, for example `PKCS12` (Public-Key Cryptography Standards #12) or `JKS` (Java KeyStore). | `JKS` |
+| **Trust Store Config Type** | How OpenMetadata validates SSL certificates. Options: `TrustAll`, `JVMDefault`, `HostName`, `CustomTrustStore`. The settings group below that matches your choice applies. | `CustomTrustStore` |
 
-#### All Attribute Name
+The **Trust Store Configuration** section has one settings group for each type.
 
-- **Definition**: Wildcard character to retrieve all attributes from LDAP group objects.
-- **Default**: `*`
-- **Why it matters**: Determines which attributes are returned when searching for user groups.
-- **Note**: Always use `*` (asterisk). This is used internally and rarely needs to be changed.
+| Group and field | Description | Default or example |
+|---|---|---|
+| **Custom Trust Store Settings** (when type is `CustomTrustStore`): **Verify Hostname** | Verifies that the certificate hostname matches the LDAP server hostname, which prevents man-in-the-middle attacks. Turn it on in production. | Off |
+| **Custom Trust Store Settings**: **Examine Validity Dates** | Checks that certificates are within their valid date range, which prevents the use of expired or not-yet-valid certificates. Turn it on in production. | Off |
+| **Custom Trust Store Settings**: **Trust Store File Path** | The path to the Java truststore file that contains the trusted CA certificates. | `/opt/openmetadata/certs/ldap-truststore.jks` |
+| **Custom Trust Store Settings**: **Trust Store Password** | The password of the truststore file. | |
+| **Custom Trust Store Settings**: **Trust Store Format** | The format of the truststore file. | `JKS` |
+| **Hostname Settings** (when type is `HostName`): **Allow Wild Cards** | Allows wildcard certificates. | Off |
+| **Hostname Settings**: **Acceptable Host Names** | The host names that OpenMetadata accepts. | |
+| **JVM Default Settings** (when type is `JVMDefault`): **Verify Hostname** | Verifies the certificate hostname against the LDAP server hostname, using Java's default certificate store. | Off |
+| **Trust All Settings** (when type is `TrustAll`): **Examine Validity Dates** | Checks the certificate validity dates. `TrustAll` accepts every certificate and isn't safe for production. | Off |
 
-#### Mail Attribute Name
+### Identity Configuration
 
-- **Definition**: LDAP attribute that contains user email addresses.
-- **Example**: `mail`
-- **Why it matters**: OpenMetadata searches LDAP for users by email and uses this as the primary identifier. The username is derived as the part of the email before `@`.
-- **Note**:
-  - This is the most important LDAP field. If wrong, authentication will fail.
-  - Active Directory: `mail` or `userPrincipalName`.
-  - OpenLDAP: `mail` or `email`.
+Tell OpenMetadata which LDAP attributes hold the user's email and display name.
 
-#### Group Attribute Name
+| Field | Description | Example |
+|---|---|---|
+| **Email Claim** | The LDAP attribute that contains the user's email address. When set, OpenMetadata identifies users by email. It generates the username from the email prefix and adds a random suffix if two users share a prefix. | `mail` |
+| **Display Name Claim** | The LDAP attribute that contains the user's display name. OpenMetadata uses it only when **Email Claim** is set. If the attribute is missing, it uses the email prefix. | `displayName` |
 
-- **Definition**: Attribute name used to identify and filter group objects in LDAP.
-- **Example**: `objectClass`
-- **Why it matters**: Used together with **Group Attribute Value** to find groups in the Group Base DN.
-- **Note**:
-  - Creates LDAP filter: `(groupAttributeName=groupAttributeValue)`.
-  - Open a group object in your directory browser to find which attribute identifies the group type.
+### Advanced Configuration
 
-#### Group Attribute Value
+Set the redirect, session, and sign-in behavior.
 
-- **Definition**: Value for the group attribute to identify group objects.
-- **Example**: `groupOfNames`
-- **Why it matters**: Specifies which type of group objects to search for.
-- **Note**:
-  - Creates LDAP filter: `(objectClass=groupOfNames)` to find all groupOfNames objects.
-  - Common values: `groupOfNames`, `groupOfUniqueNames`, `posixGroup`.
+| Field | Description | Default |
+|---|---|---|
+| **Additional Trusted Redirect URIs** | Extra redirect URIs allowed for the login flow, beyond the callback URL and the server's own callbacks. Each entry must match the requested redirect URI exactly. This includes the scheme, host, port, path, and query. | Empty |
+| **Session Expiry** | How long, in seconds, an authenticated session stays valid across all auth providers. The minimum is `3600`. If unset, OpenMetadata falls back to the legacy OIDC session expiry, then to the default. | `604800` |
+| **Max Active Sessions Per User** | The maximum number of active sessions per user. When a user exceeds the limit, OpenMetadata revokes the least recently used sessions. | `5` |
+| **Enable Auto Redirect** | Redirects users from the sign-in page straight to LDAP sign-in. | Off |
 
-#### Group Member Attribute Name
+### Admins
 
-- **Definition**: Attribute in group objects that lists the members of that group.
-- **Example**: `member`
-- **Why it matters**: OpenMetadata checks if a user is a member of a group by looking for the user's DN in this attribute.
-- **Note**:
-  - `groupOfNames` → use `member`.
-  - `groupOfUniqueNames` → use `uniqueMember`.
-  - `posixGroup` → use `memberUid`.
+Grant admin access to specific users.
 
-#### Recursive Group Membership
+| Field | Description | Example |
+|---|---|---|
+| **Admin Emails** | Email addresses of users who get admin access. Matching is case-insensitive. A matching user who already exists becomes an admin. If no user exists, OpenMetadata creates an admin account with a username derived from the email. Takes precedence over **Admin Principals** if both are set. | `admin@company.com` |
 
-- **Definition**: Whether to resolve nested group memberships recursively.
-- **Default**: false
-- **Why it matters**: Required for Active Directory environments where users belong to nested groups. Without this, only direct group memberships are evaluated.
-- **Note**: Enable when using Active Directory with nested security groups.
+### Domain Configuration
 
-#### Auth Roles Mapping
+Restrict which email domains can sign in, and set the email domain for bots.
 
-- **Definition**: Mapping between LDAP groups and OpenMetadata roles.
-- **Example**: `{"cn=admins,ou=groups,dc=company,dc=com": ["Admin"]}`
-- **Why it matters**: Automatically assigns OpenMetadata roles based on LDAP group membership.
-- **Note**:
-  - Use full LDAP Group Distinguished Names (DN) as keys.
-  - Map to existing OpenMetadata role names.
-  - Use the **Admin Role Name** value to grant admin privileges.
+| Field | Description | Example |
+|---|---|---|
+| **Allowed Email Domains** | Email domains allowed to sign in. Matching is case-insensitive, and users outside these domains are rejected. If empty, all domains are allowed. | `company.com` |
+| **Bot Domain** | The email domain for system-created bots, for example `ingestion-bot@{botDomain}`. | `openmetadata.org` |
 
-#### Auth Reassign Roles
+### Connection Configuration
 
-- **Definition**: Roles that are re-evaluated and reassigned on every login.
-- **Example**: `["Admin", "DataConsumer"]`
-- **Why it matters**: Ensures role assignments stay synchronized with LDAP group membership.
-- **Note**: Leave empty to only assign roles on first login.
+This card has one deprecated setting.
 
-#### Enable Auto Redirect
+| Field | Description | Default |
+|---|---|---|
+| **Enable Secure Socket Connection** (Deprecated) | A deprecated setting that no longer has an effect. | Off |
 
-- **Definition**: Automatically redirects users to the LDAP Identity Provider without showing the OpenMetadata login page.
-- **Default**: false
-- **Why it matters**: Provides a seamless SSO experience: users are directed straight to LDAP authentication.
-- **Note**: Disable if you need users to be able to choose between SSO and other login methods.
+### Deprecated
 
-### Authorizer Configuration
+These fields are deprecated. Use the replacements in the table.
 
-Control which users and domains are permitted to access OpenMetadata.
-
-#### Admin Principals
-
-- **Definition**: Users granted admin access in OpenMetadata.
-- **Example**: `["john.doe", "jane.admin"]`
-- **Why it matters**: These users will have full administrative privileges in OpenMetadata.
-- **Note**: Enter usernames only, not email addresses. The username is derived from the email address configured in the **Mail Attribute Name** field. It is the part before `@` (for example, `john.doe@company.com` → `john.doe`).
-
-#### Principal Domain
-
-- **Definition**: Default domain for user principals.
-- **Example**: `company.com`
-- **Why it matters**: Used to construct full user principals when only a username is provided.
-- **Note**: Typically your organization's domain.
-
-#### Enforce Principal Domain
-
-- **Definition**: Restricts login to users belonging to the configured Principal Domain.
-- **Default**: `false`
-- **Example**: `true`
-- **Why it matters**: Adds an extra layer of security by limiting access to a specific domain.
-
-#### Enable Secure Socket Connection
-
-- **Definition**: Enables Secure Sockets Layer/Transport Layer Security (SSL/TLS) for all SSO communication.
-- **Default**: `false`
-- **Example**: `true`
-- **Why it matters**: Ensures encrypted communication between OpenMetadata and the LDAP server.
-- **Note**: Recommended in production environments.
-
-#### Allowed Domains
-
-- **Definition**: List of email domains permitted to authenticate with OpenMetadata.
-- **Example**: `["company.com", "partner.com"]`
-- **Why it matters**: Provides fine-grained control over which email domains can authenticate via LDAP.
-- **Note**:
-  - Works in conjunction with **Enforce Principal Domain**.
-  - Leave empty if you only use a single domain configured in **Principal Domain**.
-
-#### Default OAuth Role
-
-- **Definition**: Default role assigned to new users when they first sign in via SSO self-signup.
-- **Example**: `DataConsumer`
-- **Why it matters**: Controls the starting permission level for new users who join through self-signup.
-- **Note**: Leave empty to create users without any role. Requires **Enable Self Signup** to be active. The role must already exist in OpenMetadata.
-
-## Advanced Configuration
-
-The following fields configure SSL/TLS trust settings for secure LDAP (LDAPS) connections.
-
-### SSL/TLS Settings
-
-Configure the following fields to secure the connection to your LDAP server.
-
-#### Trust Store Config Type
-
-- **Definition**: Type of SSL truststore configuration for secure LDAP connections.
-- **Options**: `TrustAll` | `JVMDefault` | `HostName` | `CustomTrustStore`
-- **Example**: `CustomTrustStore`
-- **Why it matters**: Determines how SSL certificates are validated.
-- **Note**:
-  - `TrustAll`: Accept all certificates (unsafe for production).
-  - `JVMDefault`: Use Java's default certificate store.
-  - `HostName`: Verify hostname matching.
-  - `CustomTrustStore`: Use a custom certificate store.
-
-#### Verify Hostname
-
-- **Definition**: Whether to verify that the certificate hostname matches the LDAP server hostname.
-- **Default**: false
-- **Example**: true
-- **Why it matters**: Prevents man-in-the-middle attacks by ensuring the certificate hostname matches.
-- **Note**: Enable for production security.
-
-#### Check Certificate Validity
-
-- **Definition**: Check if certificates are within their valid date range.
-- **Default**: false
-- **Example**: true
-- **Why it matters**: Prevents using expired or not-yet-valid certificates.
-- **Note**: Should be enabled in production.
-
-#### Trust Store File Path
-
-- **Definition**: Path to the Java truststore file containing trusted CA certificates.
-- **Example**: `/path/to/truststore.jks`
-- **Why it matters**: Specifies which certificates are trusted for SSL connections.
-- **Note**: Required when using `CustomTrustStore`.
-
-#### Trust Store Password
-
-- **Definition**: Password to access the truststore file.
-- **Example**: `truststorePassword123`
-- **Why it matters**: Required to read certificates from the truststore.
-- **Note**: Store securely and use strong passwords.
-
-#### Trust Store Format
-
-- **Definition**: Format of the truststore file.
-- **Default**: `JKS`
-- **Example**: `JKS` or `PKCS12`
-- **Why it matters**: Tells the system how to read the truststore file.
-- **Note**: Java KeyStore (JKS) is the traditional Java format. Public-Key Cryptography Standards #12 (PKCS12) is the modern standard.
-
-#### Allow Wildcards
-
-- **Definition**: Whether to accept wildcard certificates (for example, `*.company.com`).
-- **Default**: false
-- **Example**: true
-- **Why it matters**: Controls acceptance of wildcard SSL certificates.
-- **Note**: Enable if your LDAP server uses wildcard certificates.
-
-#### Acceptable Host Names
-
-- **Definition**: List of hostnames valid for SSL certificate validation.
-- **Example**: `["ldap.company.com", "ldap-backup.company.com"]`
-- **Why it matters**: Defines which hostnames are trusted for connections.
-- **Note**: Add all valid LDAP server hostnames.
-
-
-## Summary Table
-
-| **Field** | **Example / Default** |
+| Field | Replacement |
 |---|---|
-| Provider Name | Company LDAP |
-| Enable Self Signup | Enabled |
-| LDAP Host | ldap.company.com |
-| LDAP Port | 636 |
-| Max Pool Size | 3 |
-| Full DN Required | false |
-| Admin Principal DN | cn=admin,ou=system,dc=company,dc=com |
-| Admin Password | (stored securely) |
-| SSL Enabled | true |
-| User Base DN | ou=users,dc=company,dc=com |
-| Group Base DN | ou=groups,dc=company,dc=com |
-| Admin Role Name | Admin |
-| All Attribute Name | * |
-| Mail Attribute Name | mail |
-| Group Attribute Name | objectClass |
-| Group Attribute Value | groupOfNames |
-| Group Member Attribute Name | member |
-| Recursive Group Membership | false |
-| Auth Roles Mapping | `{"cn=admins,...": ["Admin"]}` |
-| Auth Reassign Roles | `["Admin", "DataConsumer"]` |
-| Trust Store Config Type | CustomTrustStore |
-| Verify Hostname | true |
-| Check Certificate Validity | true |
-| Trust Store File Path | /opt/openmetadata/certs/ldap-truststore.jks |
-| Trust Store Password | (stored securely) |
-| Trust Store Format | JKS |
-| Allow Wildcards | false |
-| Acceptable Host Names | `["ldap.company.com"]` |
-| Enable Auto Redirect | false |
-| Admin Principals | `["john.doe", "jane.admin"]` |
-| Principal Domain | company.com |
-| Enforce Principal Domain | false |
-| Enable Secure Socket Connection | true |
-| Allowed Domains | `["company.com"]` |
-| Default OAuth Role | DataConsumer |
+| **Admin Principals** | Use **Admin Emails**. Admin Principals takes usernames (the part of the email before `@`, from the **Mail Attribute Name** field), not full email addresses. |
+| **Principal Domain** | Use **Bot Domain** for bots and **Allowed Email Domains** for domain restrictions. |
+| **Enable Enforce Principal Domain** | Use **Allowed Email Domains**. |
+| **Allowed Domains** | Use **Allowed Email Domains**. |
+
+### Default OAuth Role
+
+The last **Advanced Configuration** card in the form has one field.
+
+| Field | Description | Example |
+|---|---|---|
+| **Default OAuth Role** | The role assigned to new users during self sign-up. If you leave it empty, OpenMetadata creates users without any role. It applies only when **Enable Self Sign Up** is on, and the role must already exist in OpenMetadata. | `DataConsumer` |
 
 ## Troubleshooting
 

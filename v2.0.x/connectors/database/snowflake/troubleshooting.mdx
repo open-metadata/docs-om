@@ -42,3 +42,21 @@ The lineage workflow log shows `Processing View Lineage` and then `Lineage proce
 - Check the lineage workflow **Database Filter Pattern**, **Schema Filter Pattern**, and **Table Filter Pattern**. Filtered-out views are skipped.
 - Confirm that **Process View Lineage** is on. If **Incremental Lineage Processing** is on, the workflow skips views that it already processed in an earlier run, so a run with nothing new gives `0/0`.
 - Confirm that the Snowflake role used by the metadata workflow can read the definition. If the workflow can't fetch a definition, it ingests the table without one, and the lineage workflow skips it.
+
+## COPY INTO Lineage Is Missing
+
+The lineage workflow creates no lineage for tables loaded with `COPY INTO` from cloud storage, and the log shows a message like the following:
+
+```
+COPY edge unresolved: no Container ingested for stage `s3://<bucket>/<path>` (downstream table `<service>.<database>.<schema>.<table>` skipped)
+```
+
+This means OpenMetadata found the load, but it has no Container for the stage's location. The workflow skips the load and continues. Check the following:
+
+- Ingest the storage location with the matching storage connector, for example the [S3 storage connector](/v2.0.x/connectors/storage/s3), and make sure the Container for the stage's location exists. A Snowflake Stage that is already in OpenMetadata does not count.
+- Make sure the Container is in the search index. If it isn't, run a search reindex. For more information, see [Reindexing Search](/v2.0.x/how-to-guides/admin-guide/reindexing-search).
+- Run the Snowflake lineage workflow again after the storage ingestion finishes.
+- In OpenMetadata 2.0.x, the Container path must match the stage's location exactly. From OpenMetadata 2.1.0, it also tries path variants, such as with and without a trailing slash.
+- Confirm that **Use Access History for Lineage** is on and that the role can read `ACCESS_HISTORY`. `COPY INTO` lineage is only created on that path.
+
+For more information, see [COPY INTO Lineage from Cloud Storage](/v2.0.x/connectors/database/snowflake#copy-into-lineage-from-cloud-storage).
