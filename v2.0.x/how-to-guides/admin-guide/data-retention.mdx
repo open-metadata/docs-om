@@ -1,0 +1,70 @@
+---
+title: Configure Data Retention
+description: Configure how long OpenMetadata keeps governance workflow run history, change events, activity threads, test results, profile data, and audit logs.
+sidebarTitle: Data Retention
+canonical: "https://docs.open-metadata.org/v2.1.x/how-to-guides/admin-guide/data-retention"
+---
+
+# Configure Data Retention
+
+The Data Retention application deletes operational records after their configured retention periods, so internal tables such as governance workflow run history and audit logs don't grow without limit. By default, it runs weekly on Sundays at midnight.
+
+## Open the Data Retention Configuration
+
+You need administrator access to configure and run the Data Retention application.
+
+1. Go to **Settings** > **Applications** > **Data Retention**.
+
+   <img
+     src="/public/images/how-to-guides/admin-guide/data-retention/applications-list-2-0.png"
+     alt="Applications page with the Data Retention application highlighted"
+   />
+
+2. Click **Configuration**.
+3. Change the retention periods you need, and then click **Save**.
+4. Optional: To apply the new periods without waiting for the next scheduled run, return to the application details and click **Run now**.
+
+## Governance Workflow Run History Retention
+
+Since OpenMetadata 2.0.7, the Data Retention application deletes old governance workflow runs. Governance workflows record every run and its stages, and the application deletes old runs based on a retention period that you set.
+
+1. Open the **Configuration** tab of the Data Retention application. For the steps, see [Open the Data Retention Configuration](#open-the-data-retention-configuration).
+2. Scroll to **Governance Workflow Run History Retention Period (days)** and set the retention period:
+    - Enter a positive integer to delete finished governance workflow runs older than that many days. The default is `30`.
+    - Enter `0` to retain the run history forever.
+
+   <img
+     src="/public/images/how-to-guides/admin-guide/data-retention/governance-workflow-run-history-retention-2-0.png"
+     alt="Governance Workflow Run History Retention Period field set to 30 days"
+   />
+
+3. Click **Save**.
+
+<Warning>
+Deleting expired run history is irreversible.
+</Warning>
+
+The application deletes a run, with all its stages, only when all of these are true:
+
+- The run has ended, with any status other than **Running**.
+- The run started before the retention cutoff. OpenMetadata keeps every run inside the retention period.
+- A newer run of the same workflow exists for the same entity. Each entity keeps its latest run of each workflow, however old it is. Runs that have no entity are grouped per workflow, so the newest of those is kept too.
+
+## Soft-Deleted Assets
+
+The Data Retention application does not permanently delete soft-deleted assets, and it has no retention period for them. No metadata agent setting turns a soft delete into a permanent delete. The UI has no bulk permanent-delete action. Use the API or SDK to purge many deleted assets while keeping active assets in the same scope. For more information, see [Permanently Delete Soft-Deleted Assets in Bulk](/v2.0.x/how-to-guides/guide-for-data-users/delete#permanently-delete-soft-deleted-assets-in-bulk).
+
+## Retention Periods and Defaults
+
+Each retention period is measured in days. Review every value before you run the application in a production environment.
+
+| Field | Default | What it removes |
+|-------|---------|-----------------|
+| **Change Event Retention Period (days)** | `7` | Change event records. The minimum is `1`. |
+| **Activity Threads Retention Period (days)** | `60` | Activity threads of type Conversation. |
+| **Test Case Results Retention Period (days)** | `1440` | Test case results. |
+| **Profile Data Retention Period (days)** | `1440` | Profile data. |
+| **Audit Log Retention Period (days)** | `90` | Audit log entries. The minimum is `1`. |
+| **Governance Workflow Run History Retention Period (days)** | `30` | Finished governance workflow runs and their stages. `0` retains the history forever. |
+
+For how audit log retention affects database size, see [Manage Backend Database Growth](/v2.0.x/deployment/backend-database-growth).

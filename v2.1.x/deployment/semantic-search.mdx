@@ -13,7 +13,7 @@ appear in the metadata.
 
 <Info>
 
-Semantic Search supports both **OpenSearch** and **Elasticsearch** as the search backend. The OpenSearch-specific hybrid search pipeline (which blends keyword and semantic scores server-side) is not available on Elasticsearch. Core vector/KNN search works the same on both backends.
+Semantic Search supports both **OpenSearch** and **Elasticsearch** as the search backend. Since OpenMetadata 2.1.2, semantic and hybrid search work the same way on both, through one shared vector index. OpenMetadata no longer creates an OpenSearch hybrid search pipeline, and the `searchPipeline` setting under `naturalLanguageSearch.hybridSearch` is ignored.
 
 </Info>
 
@@ -84,7 +84,7 @@ Used when `LLM_PROVIDER` is `anthropic`.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `LLM_ANTHROPIC_API_KEY` | `""` | Anthropic API key |
-| `LLM_ANTHROPIC_MODEL_ID` | `claude-3-5-sonnet-20240620` | Model used for completions |
+| `LLM_ANTHROPIC_MODEL_ID` | `claude-sonnet-5-5` | Model used for completions. The default was `claude-3-5-sonnet-20240620` before 2.1.2. |
 | `LLM_ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Anthropic API base URL |
 | `LLM_ANTHROPIC_MAX_TOKENS` | `4096` | Maximum number of tokens in one completion |
 
@@ -132,7 +132,7 @@ Semantic Search turns your metadata into vectors with an embedding provider. Pic
 |:---------|:-------------------------------|:--------------|
 | **AWS Bedrock** | AWS | An AWS region, an IAM role or access keys, and access to an embedding model |
 | **OpenAI** | OpenAI or Azure OpenAI | An API key, plus an endpoint and deployment name for Azure |
-| **Google** | Google | An API key |
+| **Google** | Google | An API key, or a Vertex AI project |
 | **DJL** | Your OpenMetadata server | No external account, but extra CPU and memory on the server |
 
 Set the provider with these settings:
@@ -174,6 +174,9 @@ Configure the provider you chose in step 2. Open the tab for your provider.
     | `AWS_ACCESS_KEY_ID` | `""` | AWS access key. Optional when you use IAM authentication. |
     | `AWS_SECRET_ACCESS_KEY` | `""` | AWS secret access key. Optional when you use IAM authentication. |
     | `AWS_SESSION_TOKEN` | `""` | Session token for temporary credentials. Optional. |
+    | `AWS_IAM_ROLE_ARN` | `""` | IAM role for the server to assume before it calls Bedrock. Optional. Available since 2.1.2. |
+    | `AWS_IAM_ROLE_EXTERNAL_ID` | `""` | External ID that the trust policy of the role requires. Requires `AWS_IAM_ROLE_ARN`. Available since 2.1.2. |
+    | `AWS_IAM_ROLE_SESSION_NAME` | `OpenMetadataSession` | Session name used when the server assumes the role. Available since 2.1.2. |
     | `AWS_BEDROCK_EMBED_MODEL_ID` | `amazon.titan-embed-text-v2:0` | Bedrock embedding model ID |
     | `AWS_BEDROCK_EMBEDDING_DIMENSION` | `512` | Embedding vector dimension |
 
@@ -182,6 +185,7 @@ Configure the provider you chose in step 2. Open the tab for your provider.
     - If you set both `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, the server uses them. Add `AWS_SESSION_TOKEN` for temporary credentials.
     - If you set no keys and `BEDROCK_AWS_IAM_AUTH_ENABLED` is `true`, the server uses the AWS default credential chain, such as an IAM role attached to the server.
     - If you set no keys and turn IAM authentication off, the embedding client fails to start.
+    - If you set `AWS_IAM_ROLE_ARN`, the server uses the credentials above to assume that role, and passes `AWS_IAM_ROLE_EXTERNAL_ID` when you set it. Bedrock completions use the same role. If you set an external ID without a role, the server can't create the Bedrock clients.
 
     **Supported Models**
 
@@ -222,6 +226,7 @@ Configure the provider you chose in step 2. Open the tab for your provider.
     | `LLM_OPENAI_API_KEY` | `""` | Your OpenAI API key |
     | `LLM_OPENAI_ENDPOINT` | `""` | API endpoint. For Azure, use `https://your-resource.openai.azure.com` |
     | `LLM_OPENAI_DEPLOYMENT` | `""` | Deployment name (required for Azure OpenAI) |
+    | `OPENAI_EMBEDDING_DEPLOYMENT` | `""` | Azure OpenAI deployment for embeddings. Leave it empty to use `LLM_OPENAI_DEPLOYMENT`. Requires `LLM_OPENAI_ENDPOINT`. Available since OpenMetadata 2.1.2. |
     | `LLM_OPENAI_API_VERSION` | `2024-02-01` | API version (Azure OpenAI) |
     | `OPENAI_EMBEDDING_MODEL_ID` | `text-embedding-3-small` | Embedding model to use |
     | `OPENAI_EMBEDDING_DIMENSION` | `1536` | Embedding vector dimension |
@@ -234,6 +239,7 @@ Configure the provider you chose in step 2. Open the tab for your provider.
       embeddings:
         provider: openai
         openai:
+          deploymentName: ${OPENAI_EMBEDDING_DEPLOYMENT:-""}
           embeddingModelId: ${OPENAI_EMBEDDING_MODEL_ID:-"text-embedding-3-small"}
           embeddingDimension: ${OPENAI_EMBEDDING_DIMENSION:-1536}
       openai:
@@ -242,13 +248,17 @@ Configure the provider you chose in step 2. Open the tab for your provider.
         deploymentName: ${LLM_OPENAI_DEPLOYMENT:-""}
         apiVersion: ${LLM_OPENAI_API_VERSION:-"2024-02-01"}
     ```
+
+    On Azure OpenAI, the chat and embedding models usually have different deployment names. Set `OPENAI_EMBEDDING_DEPLOYMENT` to the embedding model's deployment, and keep `LLM_OPENAI_DEPLOYMENT` for chat.
   </Tab>
   <Tab title="Google">
     Uses Google embedding models.
 
     | Environment Variable | Default | Description |
     |----------------------------------------------|---------------------------|-------------|
-    | `LLM_GOOGLE_API_KEY` | `""` | Your Google API key |
+    | `LLM_GOOGLE_API_KEY` | `""` | Your Google API key. Not needed for embeddings when you use Vertex AI. |
+    | `LLM_GOOGLE_VERTEX_PROJECT` | `""` | Google Cloud project for Vertex AI. When set, embeddings go to Vertex AI with Application Default Credentials. Available since OpenMetadata 2.1.2. |
+    | `LLM_GOOGLE_VERTEX_LOCATION` | `us-central1` | Vertex AI location |
     | `GOOGLE_EMBEDDING_MODEL_ID` | `gemini-embedding-001` | Embedding model to use |
     | `GOOGLE_EMBEDDING_DIMENSION` | `768` | Embedding vector dimension |
 
@@ -264,7 +274,13 @@ Configure the provider you chose in step 2. Open the tab for your provider.
           embeddingDimension: ${GOOGLE_EMBEDDING_DIMENSION:-768}
       google:
         apiKey: ${LLM_GOOGLE_API_KEY:-""}
+        vertexProject: ${LLM_GOOGLE_VERTEX_PROJECT:-""}
+        vertexLocation: ${LLM_GOOGLE_VERTEX_LOCATION:-"us-central1"}
     ```
+
+    To use Vertex AI instead of a Google API key, for example on Google Kubernetes Engine with Workload Identity, set `EMBEDDING_PROVIDER=google` and `LLM_GOOGLE_VERTEX_PROJECT`. The server gets credentials from Application Default Credentials, so you don't manage a static key. The identity needs permission to call Vertex AI, for example the `roles/aiplatform.user` role. Google chat completions still use `LLM_GOOGLE_API_KEY`.
+
+    Switching between a Google API key and Vertex AI changes the stored embeddings. On a catalog that already has embeddings, run a Reindex after you switch.
   </Tab>
   <Tab title="DJL">
     Uses [Deep Java Library](https://djl.ai/) to run embedding models locally. No external API calls required.
@@ -433,6 +449,8 @@ Semantic Search generates embeddings for the following entity types, grouped by 
 | **Data Quality** | `testSuite`, `testCase` |
 | **Knowledge** | `page`, `contextMemory` |
 | **AI Assets** | `llmModel`, `aiApplication`, `promptTemplate`, `mcpServer`, `aiGovernancePolicy`, `aiGovernanceFramework` |
+
+Since OpenMetadata 2.1.2, ontology concepts and properties have their own search indexes. Their labels, synonyms, and descriptions are embedded for semantic search. These indexes aren't part of the data asset search.
 
 ## API Reference
 

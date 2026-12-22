@@ -1,0 +1,132 @@
+---
+title: Connect Snowflake Cortex Agents to OpenMetadata
+description: Register the OpenMetadata MCP Server as a Snowflake MCP connector so Cortex Agents can use its metadata tools.
+slug: /v2.2.x-SNAPSHOT/how-to-guides/mcp/snowflake-cortex
+sidebarTitle: Snowflake Cortex
+canonical: "https://docs.open-metadata.org/v2.1.x/how-to-guides/mcp/snowflake-cortex"
+---
+
+# Connect Snowflake Cortex Agents to OpenMetadata
+
+OpenMetadata's MCP Server works with Snowflake Cortex Agents through a Snowflake external MCP server object. Snowflake connects to OpenMetadata with OAuth Dynamic Client Registration (DCR), and users authorize the connection with their own OpenMetadata account.
+
+## Prerequisites
+
+Before connecting Cortex Agents, confirm that:
+
+- Snowflake can reach `https://<YOUR-OpenMetadata-SERVER>/mcp` over the network. A private endpoint must be reachable from Snowflake.
+- The Snowflake role creating the connector has `CREATE EXTERNAL MCP SERVER` on the target schema and permission to create an API integration.
+- The agent's role has `USAGE` on both the external MCP server and its API integration.
+- Each user has an OpenMetadata account with permission to access the metadata the agent needs. MCP does not bypass OpenMetadata permissions.
+
+<Note>
+Snowflake external MCP connectors support OAuth authentication and MCP tools. They do not support MCP resources, prompts, or sampling.
+</Note>
+
+## Prepare the OpenMetadata MCP Server
+
+An administrator must go to **Settings** > **Applications** > **MCP Server** > **Configuration**, then confirm:
+
+- **Enable MCP Server** is on.
+- **Allow Dynamic Client Registration** is on.
+
+Save any changes before creating the Snowflake integration. For more information, see [MCP Server Settings](/v2.2.x-SNAPSHOT/how-to-guides/mcp/oauth#mcp-server-settings).
+
+## Create the Snowflake MCP Connector
+
+Replace `<YOUR-OpenMetadata-SERVER>` in the following SQL with your OpenMetadata instance URL. If OpenMetadata runs under a subpath, include it in every URL in the following SQL.
+
+### Step 1: Create the API Integration
+
+Create an external MCP API integration that uses DCR:
+
+```sql
+CREATE API INTEGRATION openmetadata_mcp_api_integration
+  API_PROVIDER = external_mcp
+  API_ALLOWED_PREFIXES = ('https://<YOUR-OpenMetadata-SERVER>/mcp')
+  API_USER_AUTHENTICATION = (
+    TYPE = OAUTH_DYNAMIC_CLIENT
+    OAUTH_RESOURCE_URL = 'https://<YOUR-OpenMetadata-SERVER>/mcp'
+  )
+  ENABLED = TRUE;
+```
+
+### Step 2: Create the External MCP Server
+
+Create the server object in the database and schema where you manage integrations:
+
+```sql
+CREATE EXTERNAL MCP SERVER openmetadata_mcp_server
+  WITH DISPLAY_NAME = 'OpenMetadata'
+  URL = 'https://<YOUR-OpenMetadata-SERVER>/mcp'
+  API_INTEGRATION = openmetadata_mcp_api_integration;
+```
+
+### Step 3: Grant Access
+
+Grant the Cortex Agent's role access to both objects:
+
+```sql
+GRANT USAGE ON EXTERNAL MCP SERVER openmetadata_mcp_server TO ROLE <AGENT_ROLE>;
+GRANT USAGE ON INTEGRATION openmetadata_mcp_api_integration TO ROLE <AGENT_ROLE>;
+```
+
+## Add OpenMetadata to a Cortex Agent
+
+In Snowsight:
+
+1. Go to **AI & ML** > **Agents**.
+2. Open the Cortex Agent.
+3. Select **MCP Connectors**.
+4. Select the `OpenMetadata` connector under **Available Connectors**.
+5. Review the connector and select **Add to agent**.
+
+You can also add the connector to the agent's live specification. Preserve the rest of the existing specification:
+
+```sql
+ALTER AGENT <AGENT_NAME> MODIFY LIVE VERSION SET SPECIFICATION $$
+  <EXISTING_AGENT_SPECIFICATION>
+  mcp_servers:
+    - server_spec:
+        name: "<DATABASE>.<SCHEMA>.OPENMETADATA_MCP_SERVER"
+$$;
+```
+
+## Authenticate and Test the Connection
+
+In Snowflake CoWork:
+
+1. Open the Cortex Agent.
+2. Open the sources panel and select **Connectors**.
+3. Select **Connect** next to OpenMetadata.
+4. Sign in to OpenMetadata and approve access.
+5. Confirm that the connector shows **Connected**.
+
+Then ask the agent a read-only question, for example:
+
+> Use OpenMetadata to find the Salesforce assets I can access.
+
+> Use OpenMetadata to show the lineage for the sales dashboard.
+
+## Troubleshoot Snowflake Cortex
+
+Use these checks if Snowflake Cortex cannot connect, authenticate, or use an OpenMetadata tool.
+
+### The Connector Does Not Appear
+
+- Run `SHOW EXTERNAL MCP SERVERS IN ACCOUNT;` and confirm that `OPENMETADATA_MCP_SERVER` exists and is enabled.
+- Confirm that the agent role has `USAGE` on both the external MCP server and `OPENMETADATA_MCP_API_INTEGRATION`.
+- Confirm that the external MCP server is in a database and schema visible to the role.
+
+### OAuth Does Not Complete
+
+- Confirm that **Allow Dynamic Client Registration** is on in the OpenMetadata MCP Server settings.
+- Confirm that Snowflake can reach the OpenMetadata MCP and OAuth discovery endpoints.
+- If an administrator revoked the registered Snowflake client or its tokens, disconnect OpenMetadata in CoWork and connect again.
+
+### The Agent Cannot Use a Tool
+
+- Confirm that the signed-in OpenMetadata account has permission to perform the requested action.
+- Check whether **Read-only Mode** is enabled or the tool appears under **Disabled Tools** in the MCP Server application.
+
+For more information, see [Configure MCP connectors in Snowflake](https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-agents-mcp-connectors).

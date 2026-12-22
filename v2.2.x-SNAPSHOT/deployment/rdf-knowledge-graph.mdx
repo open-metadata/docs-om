@@ -238,6 +238,16 @@ Since OpenMetadata 2.1, the Docker Compose files run the published `openmetadata
 - **Datasets**: The image creates the `openmetadata`, `openmetadata_a`, and `openmetadata_b` datasets.
 - **Release assets**: The `docker-compose.yml` attached to a release doesn't include Fuseki. Use the compose files from the `docker/docker-compose-quickstart` folder of the repository, as shown above.
 
+### Move to Fuseki 6.3.0
+
+Since OpenMetadata 2.1.2, the Docker Compose files run `openmetadata/fuseki:6.3.0-9e53975`. If you set your own Fuseki image tag, nothing changes until you change that tag.
+
+<Warning>
+Before you move to Fuseki 6.3.0, check that Fuseki runs with `OPENMETADATA_EXTENSION_ENABLED=true`. Without the OpenMetadata extension, Fuseki 6.3.0 rejects uploaded rows over 100 KB. An RDF rebuild then drops every entity whose description or query is over 100 KB, and an ontology release with such a value fails to activate.
+</Warning>
+
+Turning on the extension needs only a restart on the same volume. To move from an earlier `openmetadata/fuseki` tag, change the tag and restart Fuseki on the same volume. Data stored under 6.2.0 opens under 6.3.0, and data stored under 6.3.0 opens under 6.2.0, so you can roll back without restoring a backup.
+
 ### Move Data from an Earlier Fuseki Volume
 
 Compose files from OpenMetadata 2.0.0 through 2.1.0-rc1 used a different Fuseki image that stored data in the `fuseki-tdb2-data` volume at `/fuseki-data`. Those files don't start the new image. It exits with `Set ADMIN_PASSWORD, or FUSEKI_MANAGE_SHIRO=false with your own shiro.ini`.
@@ -259,7 +269,7 @@ To keep your existing RDF data:
 
     ```bash
     docker run --rm --user 0 --entrypoint sh \
-      -v <old-volume>:/old:ro -v <new-volume>:/fuseki openmetadata/fuseki:6.2.0-91a23ac \
+      -v <old-volume>:/old:ro -v <new-volume>:/fuseki openmetadata/fuseki:6.3.0-9e53975 \
       -c 'mkdir -p /fuseki/databases \
           && cp -a /old/openmetadata /old/openmetadata_a /old/openmetadata_b /fuseki/databases/ \
           && chown -R 1000:0 /fuseki'

@@ -53,7 +53,15 @@ Following are some examples of conditions:
 | `matchAllTags(tagFqn, ...)` | The asset carries all of the tags listed |
 | `matchAnyTag(tagFqn, ...)` | The asset carries at least one of the tags listed |
 | `matchTeam()` | The user belongs to the team that owns the asset |
-| `hasDomain()` | The asset has no domain, or the requesting user or bot shares a domain (or a sub-domain of one) with it |
+| `hasDomain()` | The asset has no domain, or the requesting user or bot shares a domain (or a subdomain of one) with it |
+| `matchAnyDomain(domainFqn, ...)` | The asset belongs to at least one of the listed domains. It matches the exact domain: name a subdomain by its full name, such as `matchAnyDomain('Finance.Payments')`. `matchAnyDomain('Finance')` doesn't match an asset in `Finance.Payments` |
+
+#### Use `matchAnyDomain()` With Renamed or Deleted Domains
+
+Since OpenMetadata 2.1.2, OpenMetadata updates `matchAnyDomain()` conditions when you rename or delete a domain:
+
+- **Rename**: When you rename a domain, or its parent, OpenMetadata updates the domain names in the conditions.
+- **Delete**: When you permanently delete a domain, OpenMetadata removes it from the conditions. A condition with no domain left is false.
 
 #### Use `hasDomain()` With Bots
 
@@ -68,7 +76,7 @@ For example, a bot with a policy that allows `ViewBasic` only when `hasDomain()`
 
 If the bot must read assets across domains, use a separate policy without the `hasDomain()` condition. Limit its resources and operations to the minimum required. Removing the condition allows the rule to match resources outside the bot's domains.
 
-RBAC Search supports only some of these conditions. It evaluates `noOwner()`, `isOwner()`, `matchAllTags()`, `matchAnyTag()`, `hasDomain()`, and `inAnyTeam()`, and it ignores `matchTeam()` when it filters search results. Access to the asset itself still honors `matchTeam()`.
+RBAC Search supports only some of these conditions. It evaluates `noOwner()`, `isOwner()`, `matchAllTags()`, `matchAnyTag()`, `matchAnyDomain()`, `hasDomain()`, and `inAnyTeam()`, and it ignores `matchTeam()` when it filters search results. Access to the asset itself still honors `matchTeam()`.
 
 To limit search results by team, use `isOwner()`. In search, it also matches assets owned by any team the user belongs to. The `inAnyTeam('<team>')` condition checks only the user's team membership: if the user is in that team, it matches every asset.
 
@@ -88,7 +96,7 @@ This condition is true only if the asset has no owner and carries both of the li
 
 #### Control Domain Changes
 
-When a policy uses `hasDomain()`, adding or moving an asset into a domain also requires the caller to hold that target domain. OpenMetadata checks each domain you add on its own. Holding domain A does not allow adding domain B next to it. Adding a sub-domain of a held domain is allowed.
+When a policy uses `hasDomain()`, adding or moving an asset into a domain also requires the caller to hold that target domain. OpenMetadata checks each domain you add on its own. Holding domain A does not allow adding domain B next to it. Adding a subdomain of a held domain is allowed.
 
 The check runs on every write path: PATCH, PUT, bulk PUT, test case PATCH, and CSV import. A CSV dry run reports the rows the import will refuse. A change that moves an asset into a domain the caller does not hold returns `403`, including a PATCH that updates the whole document. OpenMetadata does not turn the refused change into a change request under an approval workflow.
 
@@ -468,7 +476,7 @@ A CSV dry run reports the rows that the import will refuse. Use it to check your
 OpenMetadata filters these responses to what the caller can view:
 
 - **Asset lists**: The assets of a domain, data product, glossary term, tag, team, or user.
-- **Asset counts**: The counts of domains, data products, and teams. A user restricted to a domain sees counts for that domain and its sub-domains only.
+- **Asset counts**: The counts of domains, data products, and teams. A user restricted to a domain sees counts for that domain and its subdomains only.
 - **Mixed responses**: Activity feeds, lineage neighbors, column search and export, and the `semantic_search` MCP tool. Administrators skip this filtering in activity feeds and lineage.
 - **Announcements**: A list of announcements leaves out the announcements on assets that the caller cannot view, and the total counts only the announcements the caller can view. System announcements, which are not linked to an asset, are not affected. An announcement on an asset that has no link recorded can be read by administrators only.
 - **CSV exports**: An export includes only the rows the caller can view. See [CSV Import and Export](#csv-import-and-export).

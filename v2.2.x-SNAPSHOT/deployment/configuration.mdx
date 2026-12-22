@@ -72,6 +72,18 @@ health:
         successAttempts: 1
 ```
 
+## Logging Levels
+
+OpenMetadata provides separate environment variables for the root logger, console output, and Jetty framework logs:
+
+| Environment variable | Default | What it controls |
+|---|---|---|
+| `LOG_LEVEL` | `INFO` | The root logging level for the OpenMetadata server. |
+| `CONSOLE_LOG_LEVEL` | `TRACE` in `openmetadata.yaml`; `OFF` when started by the bare-metal scripts | The minimum level written to the console appender. Docker and Kubernetes keep console output available for `docker logs` and `kubectl logs`. The bare-metal scripts set it to `OFF` because they redirect console output to the unrotated `logs/catalog.log`. Set it explicitly to `TRACE`, `INFO`, or another level if you need that console output. |
+| `JETTY_LOG_LEVEL` | `INFO` | The level for `org.eclipse.jetty`. It remains independent of `LOG_LEVEL` so enabling server-wide debug logging does not also print request headers that can contain bearer tokens or session cookies. Avoid `DEBUG` outside a controlled troubleshooting session. |
+
+Restart the OpenMetadata server after changing these environment variables.
+
 ## catalog.log Keeps Growing
 
 On bare-metal installs, `logs/catalog.log` holds the server's standard output. The logging settings above rotate `openmetadata.log`, not `catalog.log`. On OpenMetadata 2.0.1 and older, `catalog.log` grows without limit. This is fixed in 2.0.2, so upgrade first. If you can't upgrade yet, empty the file without restarting the server:
@@ -193,6 +205,7 @@ cache:
   entityTtlSeconds: ${CACHE_ENTITY_TTL:-172800}
   relationshipTtlSeconds: ${CACHE_RELATIONSHIP_TTL:-172800}
   tagTtlSeconds: ${CACHE_TAG_TTL:-172800}
+  compressionThresholdBytes: ${CACHE_COMPRESSION_THRESHOLD_BYTES:-2048}
   redis:
     url: ${CACHE_REDIS_URL:-redis://localhost:6379}
     authType: ${CACHE_REDIS_AUTH_TYPE:-NONE}
@@ -205,6 +218,7 @@ cache:
 |---------|-------------|
 | `provider` | `none` (default) turns the cache off. `redis` turns it on. |
 | `entityTtlSeconds`, `relationshipTtlSeconds`, `tagTtlSeconds` | How long cached entries are kept, in seconds. The default is 172800 (48 hours). |
+| `compressionThresholdBytes` | Compresses cached entities that are at least this many bytes. The default is `2048`. `0` turns compression off. For more information, see [Compress Cached Entries](#compress-cached-entries). |
 | `redis.url` | Connection URL of the Redis endpoint, for example `redis://localhost:6379`. |
 | `redis.authType` | How the server signs in to Redis. The default is `NONE`. |
 | `redis.database` | Redis database index. |
@@ -239,6 +253,14 @@ redis-cli CONFIG SET maxmemory-policy allkeys-lfu
 ```
 
 On a managed Redis service, set the same values in the service's parameter group or settings.
+
+### Compress Cached Entries
+
+The server compresses cached entities of 2048 bytes or more, which uses less Redis memory. To change the size, set `CACHE_COMPRESSION_THRESHOLD_BYTES`.
+
+<Warning>
+2.0.x servers earlier than 2.0.11 and 2.1.x servers earlier than 2.1.2 can't read compressed entries. During a rolling upgrade from one of those versions, set `CACHE_COMPRESSION_THRESHOLD_BYTES` to `0`. Set it back to `2048` after every server is upgraded. An earlier server that finds a compressed entry logs a warning, discards the entry, and reads the entity from the database.
+</Warning>
 
 ### Lower the Cache TTL
 
@@ -275,6 +297,77 @@ If Redis memory reaches 100% during ingestion and stays there, do these steps in
 2. [Lower the cache TTL](#lower-the-cache-ttl).
 3. [Limit the Cache Warmup application](#limit-the-cache-warmup-application).
 4. [Check what uses Redis memory](#check-what-uses-redis-memory) to find the keys that grow the most.
+
+## Session Expiry and Active Sessions Per User
+
+These two settings control authenticated sessions for every authentication provider, including Basic, LDAP, OIDC, and SAML. They are the same settings as **Session Expiry** and **Max Active Sessions Per User** on the SSO configuration page in the UI.
+
+```yaml
+authenticationConfiguration:
+  sessionExpiry: ${AUTHENTICATION_SESSION_EXPIRY:-"604800"}
+  maxActiveSessionsPerUser: ${AUTHENTICATION_MAX_ACTIVE_SESSIONS_PER_USER:-5}
+```
+
+| Setting | Environment Variable | Default | Description |
+|---------|---------------------|---------|-------------|
+| `sessionExpiry` | `AUTHENTICATION_SESSION_EXPIRY` | `604800` (7 days) | How long, in seconds, an authenticated session stays valid. The minimum is `3600` (1 hour). `oidcConfiguration.sessionExpiry` (`OIDC_SESSION_EXPIRY`) is a deprecated fallback that is used only when this setting is not set. |
+| `maxActiveSessionsPerUser` | `AUTHENTICATION_MAX_ACTIVE_SESSIONS_PER_USER` | `5` | The most active sessions one user can have at the same time. The minimum is `1`. When a user signs in and goes over the limit, OpenMetadata revokes that user's least recently used sessions, which signs them out of those browsers or devices. Use bot tokens instead of user sessions for automation. |
+
+## Bot and Personal Access Token Verification
+
+Since OpenMetadata 2.1.0, each server checks bot tokens and personal access tokens against an in-memory copy of the stored credentials, which it refreshes from the database in the background. The `credentialVerification` block controls this cache.
+
+- **Revoked tokens keep working briefly**: After you revoke or rotate a bot token or personal access token, a server can still accept the old token for up to `maxStaleness` (5 seconds by default).
+- **Slow database returns 503**: If a server can't confirm a token with the database within `loadTimeout` (2 seconds by default), the request fails with HTTP `503 Service Unavailable` instead of being allowed.
+- **Several servers**: If you run more than one OpenMetadata server, use the same `credentialVerification` settings on all of them.
+
+```yaml
+credentialVerification:
+  maxStaleness: ${CREDENTIAL_VERIFICATION_MAX_STALENESS:-5s}
+  sweepInterval: ${CREDENTIAL_VERIFICATION_SWEEP_INTERVAL:-2s}
+  missRefreshMinAge: ${CREDENTIAL_VERIFICATION_MISS_REFRESH_MIN_AGE:-500ms}
+  loadTimeout: ${CREDENTIAL_VERIFICATION_LOAD_TIMEOUT:-2s}
+  maxConcurrentRequestReads: ${CREDENTIAL_VERIFICATION_MAX_CONCURRENT_REQUEST_READS:-16}
+  idleExpiry: ${CREDENTIAL_VERIFICATION_IDLE_EXPIRY:-15m}
+  maxSubjects: ${CREDENTIAL_VERIFICATION_MAX_SUBJECTS:-4000}
+  batchSize: ${CREDENTIAL_VERIFICATION_BATCH_SIZE:-500}
+  deepVerifyInterval: ${CREDENTIAL_VERIFICATION_DEEP_VERIFY_INTERVAL:-10m}
+```
+
+| Setting | Environment Variable | Default | Description |
+|---------|---------------------|---------|-------------|
+| `maxStaleness` | `CREDENTIAL_VERIFICATION_MAX_STALENESS` | `5s` | The oldest database read a token check can be answered from. This is the longest a revoked or rotated token keeps working on a server. |
+| `sweepInterval` | `CREDENTIAL_VERIFICATION_SWEEP_INTERVAL` | `2s` | How long after one background sweep ends the next one starts. Each sweep checks every cached user and bot against the database. Must be at most half of `maxStaleness`. |
+| `missRefreshMinAge` | `CREDENTIAL_VERIFICATION_MISS_REFRESH_MIN_AGE` | `500ms` | The shortest gap between database reads triggered by tokens of a user or bot that is not in the cache. Must be less than `maxStaleness`. |
+| `loadTimeout` | `CREDENTIAL_VERIFICATION_LOAD_TIMEOUT` | `2s` | The longest a request waits for a credential read before the server answers `503`. Must be less than `maxStaleness`. |
+| `maxConcurrentRequestReads` | `CREDENTIAL_VERIFICATION_MAX_CONCURRENT_REQUEST_READS` | `16` | The most credential reads for token checks that run at the same time. If half of the database connection pool (`maxSize`) is smaller, that value is used instead. |
+| `idleExpiry` | `CREDENTIAL_VERIFICATION_IDLE_EXPIRY` | `15m` | A user or bot that presents no token for this long is removed from the cache. |
+| `maxSubjects` | `CREDENTIAL_VERIFICATION_MAX_SUBJECTS` | `4000` | The most users and bots cached at the same time. |
+| `batchSize` | `CREDENTIAL_VERIFICATION_BATCH_SIZE` | `500` | How many users and bots one database query confirms during a sweep. |
+| `deepVerifyInterval` | `CREDENTIAL_VERIFICATION_DEEP_VERIFY_INTERVAL` | `10m` | How often a sweep re-reads every cached user and bot in full instead of comparing a fingerprint. |
+
+To monitor token verification, alert on the Prometheus gauge `om_credential_sweep_last_complete_age_seconds` when it is higher than `maxStaleness`. It shows how long ago a sweep last confirmed every cached user and bot. Also watch the `om_credential_unavailable_total` counter, which counts token checks that could not be confirmed.
+
+## Alert Delivery Settings
+
+Since OpenMetadata 2.1.0, the `alerting` block controls how the server delivers alert events to their destinations, such as email, webhooks, Slack, and Microsoft Teams.
+
+```yaml
+alerting:
+  tickTimeBudgetSeconds: ${ALERTING_TICK_TIME_BUDGET_SECONDS:-60}
+  skipUnreachableTargetWithinTick: ${ALERTING_SKIP_UNREACHABLE_TARGET_WITHIN_TICK:-false}
+  honourWebhookMethod: ${ALERTING_HONOUR_WEBHOOK_METHOD:-false}
+  awaitEmailOutcome: ${ALERTING_AWAIT_EMAIL_OUTCOME:-true}
+  targetSendConcurrency: ${ALERTING_TARGET_SEND_CONCURRENCY:-1}
+```
+
+| Setting | Environment Variable | Default | Description |
+|---------|---------------------|---------|-------------|
+| `tickTimeBudgetSeconds` | `ALERTING_TICK_TIME_BUDGET_SECONDS` | `60` | How long, in seconds, one run of an alert can process events. When the budget runs out, the alert finishes the current event and saves its progress. It then runs again at once. This way, one alert with a slow destination can't hold a scheduler thread that other alerts need. Every event is still delivered, in order. Set `0` to turn the budget off. Any other value must be `10` or more. |
+| `skipUnreachableTargetWithinTick` | `ALERTING_SKIP_UNREACHABLE_TARGET_WITHIN_TICK` | `false` | When `true`, a destination that can't be reached (connection timeout, connection refused, or unknown host) is recorded as failed without another attempt for the rest of that run. |
+| `honourWebhookMethod` | `ALERTING_HONOUR_WEBHOOK_METHOD` | `false` | When `true`, a webhook delivery uses the HTTP method configured on its destination, `POST` or `PUT`. When `false`, every webhook delivery is a `POST`. |
+| `awaitEmailOutcome` | `ALERTING_AWAIT_EMAIL_OUTCOME` | `true` | When `true`, an event waits for the mail server's answer to each of its emails, up to the time left in `tickTimeBudgetSeconds`. A rejected email, or a wait that runs out, is recorded as a failed delivery. When `false`, an email counts as delivered as soon as it is handed to the mail library. |
+| `targetSendConcurrency` | `ALERTING_TARGET_SEND_CONCURRENCY` | `1` | How many destinations of one event receive it at the same time, from `1` to `8`. With `1`, destinations receive the event one after another, so an event takes as long as all of its destinations combined. The next event never starts before every destination of the previous event is done. |
 
 ## Security
 

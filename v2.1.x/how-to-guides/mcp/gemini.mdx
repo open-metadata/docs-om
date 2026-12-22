@@ -1,0 +1,114 @@
+---
+title: Connect Gemini CLI to OpenMetadata
+description: Connect Google Gemini CLI to the OpenMetadata MCP Server with OAuth 2.0 to search metadata, inspect lineage, and use authorized tools.
+slug: /v2.1.x/how-to-guides/mcp/gemini
+sidebarTitle: Gemini CLI
+---
+
+# Connect Gemini CLI to OpenMetadata
+
+OpenMetadata's MCP Server works with Google Gemini CLI through remote Model Context Protocol (MCP) support. Gemini CLI connects to OpenMetadata over streamable HTTP and can use the OpenMetadata tools that your account is permitted to access.
+
+<Note>
+This guide covers Gemini CLI. Google controls the availability of custom MCP connections in the Gemini web and mobile apps by account type, region, language, and device. For more information about current requirements, see [Connect and manage custom apps for Gemini Apps](https://support.google.com/gemini/answer/17209137).
+</Note>
+
+## Prerequisites
+
+Before connecting Gemini CLI, confirm that:
+
+- Gemini CLI is [installed and authenticated](https://google-gemini.github.io/gemini-cli/docs/get-started/authentication.html).
+- Gemini CLI can reach `https://<YOUR-OpenMetadata-SERVER>/mcp` over the network.
+- Your OpenMetadata account has permission to view or change the metadata you want Gemini CLI to access. MCP does not bypass OpenMetadata permissions.
+- You can open a browser on the machine running Gemini CLI. The OAuth callback uses `http://localhost:7777/oauth/callback`.
+
+## Prepare the OpenMetadata MCP Server
+
+An administrator must go to **Settings** > **Applications** > **MCP Server** > **Configuration**, then confirm:
+
+- **Enable MCP Server** is on.
+- **Allow Dynamic Client Registration** is on.
+- **Allow Loopback Redirects** is on so Gemini CLI can receive the OAuth callback on `localhost`.
+
+Save any changes before connecting Gemini CLI. For more information, see [MCP Server Settings](/v2.1.x/how-to-guides/mcp/oauth#mcp-server-settings).
+
+## Add OpenMetadata to Gemini CLI
+
+Add OpenMetadata as a user-level MCP server so it is available in every Gemini CLI project:
+
+```bash
+gemini mcp add --transport http --scope user openmetadata https://<YOUR-OpenMetadata-SERVER>/mcp
+```
+
+Replace `<YOUR-OpenMetadata-SERVER>` with your OpenMetadata instance URL. If OpenMetadata runs under a subpath, include it, for example `https://example.com/openmetadata/mcp`.
+
+To share the connection definition in the current project instead, omit `--scope user`. The default project scope stores the configuration in `.gemini/settings.json`.
+
+## Authenticate with OpenMetadata
+
+1. Start Gemini CLI:
+
+   ```bash
+   gemini
+   ```
+
+2. Start OAuth authentication for the OpenMetadata server:
+
+   ```text
+   /mcp auth openmetadata
+   ```
+
+3. In the browser, sign in to OpenMetadata and approve access. Gemini CLI discovers OpenMetadata's OAuth endpoints, registers itself as a client, and stores the resulting tokens locally.
+4. Return to Gemini CLI and check the connection:
+
+   ```text
+   /mcp
+   ```
+
+The `openmetadata` server should show as connected and list the OpenMetadata tools available to your account.
+
+## Test the Connection
+
+Start with a read-only request, for example:
+
+> Find the Salesforce tables I can access in OpenMetadata.
+
+> Show the lineage for the sales dashboard.
+
+Gemini CLI asks for confirmation before running an MCP tool unless you explicitly configure the server as trusted. Each tool call uses the permissions of the OpenMetadata account that authorized the connection.
+
+## Troubleshoot Gemini CLI
+
+Use these checks if Gemini CLI cannot connect, authenticate, or use an OpenMetadata tool.
+
+### Gemini CLI Shows OpenMetadata as Disconnected
+
+- Run `gemini mcp list` and confirm that the server URL ends in `/mcp` and uses the `http` transport.
+- Confirm that Gemini CLI can reach the OpenMetadata URL from the machine where it is running.
+- Confirm that the OpenMetadata **MCP Server** application is enabled. When it is off, the MCP and OAuth discovery endpoints return `404`.
+- Run `/mcp auth openmetadata` again to restart OAuth authentication.
+
+### OAuth Does Not Complete
+
+- Confirm that **Allow Dynamic Client Registration** and **Allow Loopback Redirects** are on in the OpenMetadata MCP Server settings.
+- Confirm that the local browser can return to `http://localhost:7777/oauth/callback`.
+- OAuth cannot complete in a headless container or remote shell that cannot open a browser and receive the local callback. Use a [Bot JWT Token](/v2.1.x/how-to-guides/mcp#bot-jwt-token) for unattended processes.
+- If an administrator revoked the registered Gemini CLI client or its tokens, run `/mcp auth openmetadata` and approve access again.
+
+### Gemini CLI Cannot Use a Tool
+
+- Confirm that your OpenMetadata account has permission to perform the requested action.
+- Check whether **Read-only Mode** is enabled or the tool appears under **Disabled Tools** in the MCP Server application.
+- Run `/mcp` in Gemini CLI to see which tools the server currently exposes.
+
+## Remove the Connection
+
+Remove OpenMetadata from Gemini CLI:
+
+```bash
+gemini mcp remove openmetadata
+```
+
+An administrator can also go to **Settings** > **Applications** > **MCP Server** > **Registered MCP clients** and revoke tokens or remove the Gemini CLI registration. For more information, see [Manage Registered Clients](/v2.1.x/how-to-guides/mcp/oauth#manage-registered-clients).
+
+For more information, see [Configure MCP servers with Gemini CLI](https://google-gemini.github.io/gemini-cli/docs/tools/mcp-server.html).

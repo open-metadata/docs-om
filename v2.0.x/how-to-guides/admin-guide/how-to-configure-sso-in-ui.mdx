@@ -8,6 +8,7 @@ sidebarTitle: How to Configure SSO in UI
 
 - [SSO Configuration Public](#sso-configuration-public)
 - [SSO Configuration Confidential](#sso-configuration-confidential)
+- [Test Login](#test-login)
 - [Troubleshooting](#troubleshooting)
 
 ## Overview
@@ -254,14 +255,14 @@ This configuration is required for web applications and backend services that ca
 
 ### 18. OIDC Prompt
 
-- **Options:** none, login, consent, select_account
+- **Options:** login, consent, select_account
 - **Example:** `select_account`
 - **Why it matters:** Adjusts user experience during login.
 - **Note:**
   - login: Always prompt credentials.
   - consent: Ask user for permission.
   - select_account: Display account picker.
-  - none: Attempt silent login (may fail if not authenticated).
+  - none: Ignored since OpenMetadata 2.0.11. OpenMetadata logs a warning and sends no prompt, and **Test Login** does the same.
 
 ### 19. OIDC Session Expiry
 
@@ -309,7 +310,30 @@ This configuration is required for web applications and backend services that ca
 - **Why it matters:** Ensures secure token exchange and communication.
 - **Note:** Must be true in production.
 
-### Troubleshooting
+## Test Login
+
+Since OpenMetadata 2.0.10, Test Login runs a real sign-in against the configuration you entered, before you save it. It checks the configuration first, then opens the identity provider sign-in in a popup window. It doesn't create users, tokens, or sessions, and your current session stays signed in.
+
+Test Login supports confidential OIDC, public OIDC, SAML, and LDAP configurations.
+
+1. Go to **Settings** > **SSO** and fill in the configuration details.
+2. Click **Test Login** next to **Save**.
+3. In the **Test Login** dialog, OpenMetadata validates the required fields, checks that the identity provider is reachable, and checks the credentials. The dialog lists each check as it runs, from **Configuration checked** to **Domain rules checked**. It also lists every problem it finds.
+4. Complete the sign-in in the popup window. For LDAP, enter an email and password in the dialog. OpenMetadata uses them once and doesn't store them.
+5. When the dialog shows "You signed in successfully as `{email}`. These settings are safe to save.", click **Close**, and then click **Save**.
+
+Keep the following in mind:
+
+- **Pop-ups**: Allow pop-ups for OpenMetadata in your browser. If the browser blocks the window, the dialog shows "The sign-in window was blocked. Allow pop-ups for this site and try again."
+- **Saving**: OpenMetadata holds **Save** until a test passes when you create a configuration or change how users sign in. To save without testing, click **Save anyway**.
+- **Saved secrets**: When a secret field shows the masked value, Test Login uses the saved client secret or LDAP bind password. This works only while the configuration still targets the same client.
+- **Limits**: Only admins can run Test Login. Each admin can have at most 20 tests running at once, and OpenMetadata rate limits credential attempts.
+
+<Warning>
+A configuration that can't sign you in locks you out. Use **Save anyway** only when you can't run a test. To recover, see [Troubleshooting](#troubleshooting).
+</Warning>
+
+## Troubleshooting
 
 If users are automatically logged out and unable to log in again due to a bad authentication configuration, you can reset the security setup using the following command:
 

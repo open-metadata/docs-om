@@ -53,6 +53,8 @@ Consult the entity's [API Reference](/v2.1.x/api-reference/data-assets) page for
 
 Search and find data assets across your catalog using keyword, semantic, or natural language queries.
 
+`search_metadata` and `semantic_search` search only within the caller's active persona scope: the entities selected by the persona's AI Context rules that have [Filtered in Search](/v2.1.x/how-to-guides/context-center/ai-context#filtered-in-search) turned on. A persona without such rules searches the whole catalog. To search beyond the scope, set `ignorePersonaScope` to `true`. Keep it `false` on the first search, and set it only when the scoped search misses and the user agrees to search more widely.
+
 ### search_metadata
 
 **Type**: Read
@@ -79,6 +81,8 @@ Search and find data assets across your catalog using keyword, semantic, or natu
 | `includeDeleted` | boolean | No | Include deleted entities (default: false) |
 | `includeAggregations` | boolean | No | Include aggregation/facet data (default: false) |
 | `maxAggregationBuckets` | integer | No | Max buckets per aggregation (default: 10, max: 50) |
+| `excludeEntityTypes` | array | No | Entity types to drop from the results, for example `["tableColumn"]`. Column documents are in the default `dataAsset` scope, so a broad search can return mostly columns. Excluded hits are counted under `excludedByType` |
+| `ignorePersonaScope` | boolean | No | Set `true` to search beyond the active persona's default scope (default: `false`). For more information, see [Discover](#discover) |
 
 <Warning>
 
@@ -99,6 +103,17 @@ Three rules are easy to get silently wrong with this tool:
 - **Domain Entities**: `domain`, `dataProduct`
 - **Governance Entities**: `metric`, `glossary`, `glossaryTerm`
 - **Data Quality Entities**: `testCase`, `testSuite`, `testCaseResult`
+
+**Lifecycle times**: Since OpenMetadata 2.1.2, the response includes `lifeCycle` by default when the source reports it. The stages are `created`, `updated`, and `accessed`. Each stage has a `timestamp` in epoch milliseconds and a `utc` date in ISO 8601 format. `lifeCycle.updated` is when the asset's data last changed at the source, as read on the latest ingestion run. `updatedAt` is when its metadata last changed in OpenMetadata.
+
+**Filter by lifecycle time**: You can use range filters on `lifeCycle` timestamps in `queryFilter`. For example, to find assets whose data hasn't changed at the source for 30 days:
+
+```json
+{"range": {"lifeCycle.updated.timestamp": {"lt": "now-30d"}}}
+```
+
+A range filter never matches an asset with no `lifeCycle`, such as a view or an asset whose connector doesn't report it.
+
 
 **Examples**
 
@@ -198,6 +213,7 @@ Results include a `similarityScore` field for each entity whenever the search ba
 | `cursor` | string | No | Pagination cursor — pass the `nextCursor` value from the previous response to get the next page. Takes precedence over `from` when both are provided. |
 | `k` | integer | No | KNN neighbor count for tuning result quality (default: 100) |
 | `threshold` | number | No | Minimum similarity score 0.0–1.0 (default: 0.0) |
+| `ignorePersonaScope` | boolean | No | Set `true` to search beyond the active persona's default scope (default: `false`). For more information, see [Discover](#discover) |
 
 **Examples**
 
@@ -309,6 +325,9 @@ Retrieve detailed information about a specific entity, with optional business co
 | `query` | string | No | Focuses the `context` and `content` sections on one question. Ignored by the other sections. |
 | `format` | string | No | Rendering for the `context` and `content` sections: `markdown` (default) or `json`. |
 | `passages` | integer | No | How many passages the `content` section returns when `query` is set (1-10, default 3). |
+
+**Lifecycle times**: Since OpenMetadata 2.1.2, the response includes `lifeCycle` by default when the source reports it. The stages are `created`, `updated`, and `accessed`. Each stage has a `timestamp` in epoch milliseconds and a `utc` date in ISO 8601 format. `lifeCycle.updated` is when the asset's data last changed at the source, as read on the latest ingestion run. `updatedAt` is when its metadata last changed in OpenMetadata.
+
 
 **Examples**
 
@@ -557,10 +576,23 @@ Explore data dependencies, trace upstream sources, and analyze downstream impact
 | `includeColumnLineage` | boolean | No | Include column-level lineage mappings. Default is `false` (table-level only) |
 | `column` | string | No | Fully qualified name of one column of this entity. Returns only the edges and column mappings that carry that column, followed hop by hop, including renames. Use it instead of `includeColumnLineage` for single-column questions |
 | `cursor` | string | No | Pagination cursor. When a response has `hasMore`, pass its `nextCursor` here with the same other arguments. Omit it for the first page |
+| `includeSql` | boolean | No | Include each edge's full transformation SQL (default: `false`). Edges that have SQL are flagged with `hasSql: true`, so request SQL only when you need it |
+
+Large lineage results can span several MCP responses. The MCP client is responsible for retrieving every page:
+
+1. Call `get_entity_lineage` without `cursor` to retrieve the first page.
+2. Add the returned nodes and edges to the client's accumulated result.
+3. If the response has `hasMore: true`, call the tool again with the same arguments and pass `nextCursor` as `cursor`.
+4. Repeat until `hasMore` is `false` or `nextCursor` is absent.
+
+Stopping after the first response can produce an incomplete lineage result. The MCP server does not request subsequent pages for the client.
+
+**Deleted assets**: Since OpenMetadata 2.1.2, an edge whose source or target asset is soft-deleted stays in the graph. That end of the edge has `fromDeleted: true` or `toDeleted: true`.
+
 
 **Examples**
 
-**Get Full Lineage**:
+**Get the First Lineage Page**:
 
 ```json
 {
@@ -652,6 +684,7 @@ Explore data dependencies, trace upstream sources, and analyze downstream impact
 | `downstreamDepth` | integer | No | Hops to traverse downstream (default: 3, max: 10) |
 | `queryFilter` | string | No | Optional OpenSearch DSL filter JSON |
 | `includeDeleted` | boolean | No | Include deleted entities in traversal (default: false) |
+| `includeColumnLineage` | boolean | No | Include column-level lineage on upstream and downstream edges (default: `false`, table-level only) |
 
 **Example**
 
@@ -819,6 +852,10 @@ Create new entities of any registered type, discover what an entity type require
 | `fqn` | string | Yes | Fully qualified name of the entity to patch |
 | `patch` | string | Yes | JSON Patch operations array as a JSON string. Each operation has `op` (`add`/`remove`/`replace`), `path`, and `value` |
 
+**Response**: Since OpenMetadata 2.1.2, the response confirms the write instead of returning the whole entity. It has the entity's `id`, `name`, `fullyQualifiedName`, `entityType`, `version`, `updatedAt`, and `_operation`. It also lists the changed fields and the new values of changed top-level fields. A changed field with no value was either removed or is too large to repeat, for example `columns` or `extension`. To read the full entity, call `get_entity_details`.
+
+**Changes held for approval**: An approval workflow can hold the change instead of applying it. The response then has `_operation: "pendingApproval"` and a `changeRequestId`, and the entity is unchanged until a reviewer approves. Tell the user the change was submitted for approval, not applied.
+
 **Example**
 
 ```json
@@ -891,6 +928,8 @@ Access test definitions and create test cases to validate your data assets.
 | `columnName` | string | No | Column name for column-level test cases |
 | `entityType` | string | No | Target OpenMetadata entity type (default: `table`). For column-level tests, keep `entityType` as `table` and set `columnName`. |
 | `description` | string | No | Optional description of the test case |
+
+**Changes held for approval**: When the call overwrites an existing test case, an approval workflow can hold the change. The response then has `_operation: "pendingApproval"` and a `changeRequestId`, and nothing changes until a reviewer approves. A new test case is never held.
 
 **Example**
 

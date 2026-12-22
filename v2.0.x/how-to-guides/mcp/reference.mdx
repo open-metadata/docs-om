@@ -77,6 +77,7 @@ Search and find data assets across your catalog using keyword, semantic, or natu
 | `includeDeleted` | boolean | No | Include deleted entities (default: false) |
 | `includeAggregations` | boolean | No | Include aggregation/facet data (default: false) |
 | `maxAggregationBuckets` | integer | No | Max buckets per aggregation (default: 10, max: 50) |
+| `excludeEntityTypes` | array | No | Entity types to drop from the results, for example `["tableColumn"]`. Column documents are in the default `dataAsset` scope, so a broad search can return mostly columns. Excluded hits are counted under `excludedByType` |
 
 <Warning>
 
@@ -97,6 +98,17 @@ Three rules are easy to get silently wrong with this tool:
 - **Domain Entities**: `domain`, `dataProduct`
 - **Governance Entities**: `metric`, `glossary`, `glossaryTerm`
 - **Data Quality Entities**: `testCase`, `testSuite`, `testCaseResult`
+
+**Lifecycle times**: Since OpenMetadata 2.0.11, the response includes `lifeCycle` by default when the source reports it. The stages are `created`, `updated`, and `accessed`. Each stage has a `timestamp` in epoch milliseconds and a `utc` date in ISO 8601 format. `lifeCycle.updated` is when the asset's data last changed at the source, as read on the latest ingestion run. `updatedAt` is when its metadata last changed in OpenMetadata.
+
+**Filter by lifecycle time**: You can use range filters on `lifeCycle` timestamps in `queryFilter`. For example, to find assets whose data hasn't changed at the source for 30 days:
+
+```json
+{"range": {"lifeCycle.updated.timestamp": {"lt": "now-30d"}}}
+```
+
+A range filter never matches an asset with no `lifeCycle`, such as a view or an asset whose connector doesn't report it.
+
 
 **Examples**
 
@@ -306,6 +318,9 @@ Retrieve detailed information about a specific entity, with optional business co
 | `format` | string | No | Rendering for the `context` and `content` sections: `markdown` (default) or `json`. |
 | `passages` | integer | No | How many passages the `content` section returns when `query` is set (1-10, default 3). |
 
+**Lifecycle times**: Since OpenMetadata 2.0.11, the response includes `lifeCycle` by default when the source reports it. The stages are `created`, `updated`, and `accessed`. Each stage has a `timestamp` in epoch milliseconds and a `utc` date in ISO 8601 format. `lifeCycle.updated` is when the asset's data last changed at the source, as read on the latest ingestion run. `updatedAt` is when its metadata last changed in OpenMetadata.
+
+
 **Examples**
 
 **Get Table Details**:
@@ -509,11 +524,23 @@ Explore data dependencies, trace upstream sources, and analyze downstream impact
 | `fqn` | string | Yes | Fully qualified name of the entity |
 | `upstreamDepth` | integer | No | Hops to traverse upstream (default: 3, max: 10) |
 | `downstreamDepth` | integer | No | Hops to traverse downstream (default: 3, max: 10) |
+| `cursor` | string | No | Pagination cursor. When a response has `hasMore`, pass its `nextCursor` here with the same other arguments. Omit it for the first page |
+| `column` | string | No | Fully qualified name of one column of this entity. Returns only the edges and column mappings that carry that column, followed hop by hop, including renames. Use it instead of `includeColumnLineage` for single-column questions. Available since OpenMetadata 2.0.11 |
 | `includeColumnLineage` | boolean | No | Include column-level lineage mappings. Default is `false` (table-level only) |
+| `includeSql` | boolean | No | Include each edge's full transformation SQL (default: `false`). Edges that have SQL are flagged with `hasSql: true`, so request SQL only when you need it |
+
+Large lineage results can span several MCP responses. The MCP client is responsible for retrieving every page:
+
+1. Call `get_entity_lineage` without `cursor` to retrieve the first page.
+2. Add the returned nodes and edges to the client's accumulated result.
+3. If the response has `hasMore: true`, call the tool again with the same arguments and pass `nextCursor` as `cursor`.
+4. Repeat until `hasMore` is `false` or `nextCursor` is absent.
+
+Stopping after the first response can produce an incomplete lineage result. The MCP server does not request subsequent pages for the client.
 
 **Examples**
 
-**Get Full Lineage**:
+**Get the First Lineage Page**:
 
 ```json
 {
@@ -605,6 +632,7 @@ Explore data dependencies, trace upstream sources, and analyze downstream impact
 | `downstreamDepth` | integer | No | Hops to traverse downstream (default: 3, max: 10) |
 | `queryFilter` | string | No | Optional OpenSearch DSL filter JSON |
 | `includeDeleted` | boolean | No | Include deleted entities in traversal (default: false) |
+| `includeColumnLineage` | boolean | No | Include column-level lineage on upstream and downstream edges (default: `false`, table-level only) |
 
 **Example**
 
