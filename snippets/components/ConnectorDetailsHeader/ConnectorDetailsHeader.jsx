@@ -24,11 +24,9 @@ export const ConnectorDetailsHeader = ({
             </div>
           )}
           <h1 className="ConnectorName">{name}</h1>
-          {stage && (
-            <span className={`StageBadge ${stage === 'PROD' ? 'prod' : 'beta'}`}>
-              {stage}
-            </span>
-          )}
+          <span className={`StageBadge ${stage === 'PROD' ? 'prod' : 'beta'}`}>
+            {stage}
+          </span>
         </div>
       </div>
       {showSubHeading && (
