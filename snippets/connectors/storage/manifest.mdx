@@ -223,3 +223,43 @@ Each entry in the global manifest must include a `containerName` to specify whic
 </CodePreview>
 
 You can also keep local manifests `openmetadata.json` in each container, but if possible, we will always try to pick up the global manifest during the ingestion.
+
+## Glob Data Paths
+
+A `dataPath` can be a literal path or a glob pattern. Use `*` for one folder level, `**` for any depth, and `?` for a single character. OpenMetadata groups the matched files into one container per folder.
+
+Each of these folders starts a partition, so the files under it group into one container:
+
+- **Hive-style folders**: For example, `year=2024`.
+- **Date folders**: For example, `20240115` or `2024-01-15`.
+- **Folders that match `partitionFolderPattern`**: Since OpenMetadata 2.0.11 and 2.1.2, a manifest entry can set `partitionFolderPattern` to a regular expression. A folder below the top level whose whole name matches it also starts a partition.
+
+For example, with `(19|20)\d{2}`, the files under `exports/sales/2026/01/15/file.json.gz` become one `exports/sales` container instead of one container per day:
+
+```json
+{
+  "entries": [
+    {
+      "dataPath": "exports/**/*.json.gz",
+      "structureFormat": "json",
+      "partitionFolderPattern": "(19|20)\\d{2}"
+    }
+  ]
+}
+```
+
+Inside JSON, escape the backslash, so `\d` becomes `\\d`. Use a specific pattern: a broad pattern such as `\d+` also groups folders named with numeric IDs. If you don't set `partitionFolderPattern`, container names stay as they are.
+
+Other options for glob entries:
+
+- **autoPartitionDetection**: Set it to `true` to read Hive-style partition columns, such as `year=2024/month=01`, from the matched paths.
+- **excludePaths**: Path segments to skip. When unset, OpenMetadata skips `_delta_log`, `_temporary`, `_spark_metadata`, `.tmp`, and `_SUCCESS`.
+- **excludePatterns**: Glob patterns for files to skip.
+
+## Default Manifest
+
+The **Default Manifest (JSON)** field of the metadata agent holds a manifest that applies to every bucket without its own `openmetadata.json` file. If a bucket has a manifest file, that file is used instead. Paste the same JSON that you would put in a bucket's `openmetadata.json`. Entries can use literal paths or glob patterns.
+
+The S3 and GCS connectors both read the Default Manifest and expand glob paths. GCS does so since OpenMetadata 2.0.11 and 2.1.2.
+
+When a bucket can't be fully listed, or its manifest can't be read, OpenMetadata doesn't mark that bucket's containers as deleted.

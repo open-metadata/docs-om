@@ -151,3 +151,73 @@ To finish this tutorial, delete the newly created `tableSize` custom property fr
 Click **Delete Property**, then **Confirm**.
 
 <img src="/public/images/developers/delete-custom-properties.png" alt="Delete custom property added to table" />
+
+## Add a Custom Property to Columns
+
+You can also add custom properties to columns of tables and dashboard data models. For example, use an Enum property to record what each code in a status column means. The values could be `1 - Active`, `2 - Suspended`, and `3 - Closed`.
+
+Each value in an Enum property is a single text string. To show what a code means, put the code and its meaning in the same value.
+
+<Tip>
+To find out when a new, unexpected value appears in a column, add a **Column Values To Be In Set** data quality test that lists the allowed values.
+</Tip>
+
+### Create the Property in the UI
+
+1. Go to **Settings** > **Custom Properties** > **Columns**.
+2. Click **Add Property**.
+3. Enter a name, select a type such as **Enum**, and add the allowed values.
+4. Click **Create**.
+
+The property applies to every column of every table and dashboard data model. To set a value on a column, use the API. For more information, see [Set the Value on a Column with the API](#set-the-value-on-a-column-with-the-api).
+
+### Create the Property with the API
+
+Columns use their own entity types: `tableColumn` for table columns and `dashboardDataModelColumn` for dashboard data model columns.
+
+Get the `id` of the column entity type:
+
+```commandline
+curl -X GET http://localhost:8585/api/v1/metadata/types/name/tableColumn
+```
+
+Get the `id` of the `enum` field type:
+
+```commandline
+curl -X GET http://localhost:8585/api/v1/metadata/types/name/enum
+```
+
+Create the property. Replace `<tableColumn type id>` and `<enum type id>` with the ids from the previous calls:
+
+```commandline
+curl -X PUT http://localhost:8585/api/v1/metadata/types/<tableColumn type id> \
+-H "Content-Type: application/json" \
+-d '{
+  "name": "statusCode",
+  "description": "Meaning of each status code.",
+  "propertyType": {
+    "id": "<enum type id>",
+    "type": "type"
+  },
+  "customPropertyConfig": {
+    "config": {
+      "values": ["1 - Active", "2 - Suspended", "3 - Closed"],
+      "multiSelect": false
+    }
+  }
+}'
+```
+
+### Set the Value on a Column with the API
+
+Send a PUT request to the column's fully qualified name. Set `entityType` to `table` for a table column, or `dashboardDataModel` for a dashboard data model column. Enum values are always sent as a list.
+
+```commandline
+curl -X PUT "http://localhost:8585/api/v1/columns/name/sample_data.ecommerce_db.shopify.dim_customer.status?entityType=table" \
+-H "Content-Type: application/json" \
+-d '{
+  "extension": {
+    "statusCode": ["1 - Active"]
+  }
+}'
+```

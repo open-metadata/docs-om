@@ -26,10 +26,16 @@ Contributions are always welcome!
 
 | SDK | Package | Install |
 |-----|---------|---------|
-| Python | [`data-ai-sdk`](https://pypi.org/project/data-ai-sdk/) | `pip install data-ai-sdk` |
-| TypeScript | [`@openmetadata/ai-sdk`](https://www.npmjs.com/package/@openmetadata/ai-sdk) | `npm install @openmetadata/ai-sdk` |
-| Java | [`org.open-metadata:ai-sdk`](https://central.sonatype.com/artifact/org.open-metadata/ai-sdk) | Maven / Gradle |
-| CLI | [`ai-sdk`](https://github.com/open-metadata/ai-sdk/releases) | [Install script](#cli) |
+| Python | [`data-ai-sdk`](https://pypi.org/project/data-ai-sdk/) | `pip install data-ai-sdk==0.3.0` |
+| TypeScript | [`@openmetadata/ai-sdk`](https://www.npmjs.com/package/@openmetadata/ai-sdk) | `npm install @openmetadata/ai-sdk@0.3.0` |
+| Java | [`org.open-metadata:ai-sdk`](https://github.com/open-metadata/ai-sdk/tree/v0.3.0/java#installation) | Use version `0.3.0` with Maven or Gradle |
+| CLI | [`ai-sdk`](https://github.com/open-metadata/ai-sdk/releases/tag/v0.3.0) | Download version `0.3.0` for your platform |
+
+<Note>
+
+OpenMetadata 2.0.x supports AI SDK 0.3.0. AI SDK 0.5.0 targets the 2.1 server APIs and isn't compatible with OpenMetadata 2.0.x.
+
+</Note>
 
 ## Prerequisites
 
@@ -58,10 +64,15 @@ All environment variables:
 |----------|----------|---------|-------------|
 | `AI_SDK_HOST` | Yes | - | Your OpenMetadata server URL |
 | `AI_SDK_TOKEN` | Yes | - | Bot JWT token |
-| `AI_SDK_TIMEOUT` | No | `120` | Request timeout in seconds |
+| `AI_SDK_TIMEOUT` | No | `900` | Request timeout in seconds |
 | `AI_SDK_VERIFY_SSL` | No | `true` | Verify SSL certificates |
 | `AI_SDK_MAX_RETRIES` | No | `3` | Number of retry attempts |
 | `AI_SDK_RETRY_DELAY` | No | `1.0` | Base delay between retries (seconds) |
+| `AI_SDK_ASYNC` | No | `false` | Python only: create the async HTTP clients, needed for `acall()` and `astream()` |
+| `AI_SDK_DEBUG` | No | `false` | Python only: log HTTP requests and responses |
+| `AI_SDK_USER_AGENT` | No | - | Python only: custom `User-Agent` header |
+
+`AISdkConfig.from_env()` reads these variables in Python. In TypeScript and Java, pass the values to the client constructor or builder.
 
 ## Client Initialization
 
@@ -115,7 +126,7 @@ contains a system prompt that shapes how the agent responds. Multiple agents can
 ```python Python
 from ai_sdk.models import CreatePersonaRequest
 
-persona = client.create_persona(CreatePersonaRequest(
+persona = client.personas.create(CreatePersonaRequest(
     name="DataAnalyst",
     description="A meticulous data analyst focused on data quality",
     prompt=(
@@ -130,7 +141,7 @@ print(f"Created persona: {persona.name}")
 ```
 
 ```typescript TypeScript
-const persona = await client.createPersona({
+const persona = await client.personas.create({
   name: 'DataAnalyst',
   description: 'A meticulous data analyst focused on data quality',
   prompt: `You are an expert data analyst working with OpenMetadata.
@@ -160,7 +171,7 @@ System.out.println("Created persona: " + persona.getName());
 
 </CodeGroup>
 
-**Persona fields:**
+**Persona fields**:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
@@ -168,20 +179,21 @@ System.out.println("Created persona: " + persona.getName());
 | `description` | string | Yes | Role and behavior description |
 | `prompt` | string | Yes | System prompt prepended to every agent conversation |
 | `display_name` | string | No | Human-readable name (defaults to `name`) |
-| `provider` | string | No | Default LLM provider: `openai`, `anthropic`, `azure_openai` (default: `openai`) |
+| `provider` | string | No | Who owns the persona: `user` (default) or `system`. It isn't an LLM provider. The SDK always sends it, and Collate requires it for personas. |
+| `owners` | array | No | Entity references (`id`, `type`) of the persona's owners |
 
 ### List Personas
 
 <CodeGroup>
 
 ```python Python
-personas = client.list_personas()
+personas = client.personas.list()
 for persona in personas:
     print(f"{persona.name}: {persona.description}")
 ```
 
 ```typescript TypeScript
-const personas = await client.listPersonas();
+const personas = await client.personas.list();
 for (const persona of personas) {
   console.log(`${persona.name}: ${persona.description}`);
 }
@@ -201,110 +213,119 @@ for (PersonaInfo persona : personas) {
 
 ### Get a Persona by Name
 
-```python
-persona = client.get_persona("DataAnalyst")
+<CodeGroup>
+
+```python Python
+persona = client.personas.get("DataAnalyst")
 print(f"{persona.name}: {persona.prompt[:80]}...")
 ```
+
+```typescript TypeScript
+const persona = await client.personas.get('DataAnalyst');
+console.log(`${persona.name}: ${persona.prompt}`);
+```
+
+```java Java
+PersonaInfo persona = client.personas().get("DataAnalyst");
+System.out.println(persona.getName() + ": " + persona.getPrompt());
+```
+
+</CodeGroup>
 
 ---
 
 ## Manage Agents
 
-An agent combines a persona's behavioral instructions with OpenMetadata's MCP tools to form a
-purpose-built AI assistant. Agents must be API-enabled to be invoked via the SDK.
+An agent combines a persona's behavioral instructions with [skills](https://docs.getcollate.io/ai-2-0/collate-ai/ai-studio/skills),
+the groups of tools the agent can use. Agents must be API-enabled to be invoked via the SDK.
 
 ### Create an Agent
+
+Before you create an agent, make sure the persona and each skill exist. `create()` looks them up by name.
 
 <CodeGroup>
 
 ```python Python
 from ai_sdk.models import CreateAgentRequest
 
-agent = client.create_agent(CreateAgentRequest(
+agent = client.agents.create(CreateAgentRequest(
     name="DataQualityPlannerAgent",
     description="Analyzes tables and recommends data quality tests",
     persona="DataAnalyst",
+    mode="standalone",
     display_name="Data Quality Planner",
     api_enabled=True,
-    abilities=[
-        "search_metadata",
-        "get_entity_details",
-        "get_entity_lineage",
+    skills=[
+        "discoveryAndSearch",
+        "dataQualityAndTesting",
+        "dataLineageAndExploration",
     ],
 ))
 print(f"Created agent: {agent.name}")
 ```
 
 ```typescript TypeScript
-const agent = await client.createAgent({
+const agent = await client.agents.create({
   name: 'DataQualityPlannerAgent',
   description: 'Analyzes tables and recommends data quality tests',
   persona: 'DataAnalyst',
+  // SDK 0.3.0 types mode as 'chat' | 'agent' | 'both', which Collate rejects.
+  // Cast until the SDK type is fixed.
+  mode: 'standalone' as any,
   displayName: 'Data Quality Planner',
   apiEnabled: true,
-  abilities: [
-    'search_metadata',
-    'get_entity_details',
-    'get_entity_lineage',
+  skills: [
+    'discoveryAndSearch',
+    'dataQualityAndTesting',
+    'dataLineageAndExploration',
   ],
 });
 console.log(`Created agent: ${agent.name}`);
 ```
 
-```java Java
-import io.openmetadata.ai.models.AgentInfo;
-import io.openmetadata.ai.models.CreateAgentRequest;
-import java.util.List;
-
-// Pass the builder to create(); don't call build()
-CreateAgentRequest.Builder request = CreateAgentRequest.builder()
-    .name("DataQualityPlannerAgent")
-    .description("Analyzes tables and recommends data quality tests")
-    .persona("DataAnalyst")
-    .displayName("Data Quality Planner")
-    .apiEnabled(true)
-    .skills(List.of(
-        "search_metadata",
-        "get_entity_details",
-        "get_entity_lineage"
-    ));
-
-AgentInfo agent = client.agents().create(request);
-System.out.println("Created agent: " + agent.getName());
-```
-
 </CodeGroup>
 
-**Agent fields:**
+<Note>
+
+The Java SDK 0.3.0 and the `ai-sdk agents create` CLI command can't create agents. The Java builder accepts only `chat`, `agent`, or `both` for `mode`. The CLI always sends `chat`. Collate accepts only `standalone` or `worker`. Create the agent in [AI Studio](https://docs.getcollate.io/ai-2-0/collate-ai/ai-studio/agents), with the Python or TypeScript SDK, or with `POST /api/v1/agents/dynamic`. The Java SDK can still list and invoke agents.
+
+</Note>
+
+**Agent fields**:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `name` | string | Yes | Unique identifier (alphanumeric, PascalCase/camelCase) |
 | `description` | string | Yes | Purpose shown in AI Studio |
 | `persona` | string | Yes | Name of an existing persona |
+| `mode` | string | Yes | `standalone` (an agent you invoke directly) or `worker` (a worker the Collate AI planner calls) |
 | `display_name` | string | No | Human-readable name (defaults to `name`) |
 | `api_enabled` | boolean | No | Must be `true` for SDK invocation (default: `false`) |
-| `abilities` | array | No | Allowed MCP tool names (all tools if omitted). In the Java SDK, the builder method is `skills`. |
+| `skills` | array | No | Names of existing [skills](https://docs.getcollate.io/ai-2-0/collate-ai/ai-studio/skills), such as `discoveryAndSearch`. Skill names, not MCP tool names. |
 | `prompt` | string | No | Additional system prompt appended to persona's base prompt |
-| `provider` | string | No | LLM provider: `openai`, `anthropic`, `azure_openai` (default: `openai`) |
-| `bot_name` | string | No | OpenMetadata bot for metadata operations |
+| `bot_name` | string | No | Bot for metadata operations |
+| `knowledge` | object | No | Data the agent can access: `entity_types` and `services` |
+| `schedule` | string | No | Cron expression for scheduled runs |
+| `icon` | string | No | Icon for the agent |
+| `provider` | string | No | Who owns the agent: `user` (default), `system`, or `automation`. It isn't an LLM provider. Collate 2.0 requires it, and Collate 2.1 ignores it. The SDK always sends `user`. |
 
-**Available abilities:** `search_metadata`, `get_entity_details`, `get_entity_lineage`,
-`create_glossary`, `create_glossary_term`, `create_lineage`, `patch_entity`
+To see the skill names on your instance, use [`client.skills.list()`](#skills-and-bots).
 
 ### List Agents
+
+`list()` returns only API-enabled agents.
 
 <CodeGroup>
 
 ```python Python
-agents = client.list_agents()
+agents = client.agents.list()
 for agent in agents:
     print(f"{agent.name}: {agent.description}")
-    print(f"  Abilities: {', '.join(agent.abilities)}")
+    print(f"  Skills: {', '.join(agent.skills)}")
 ```
 
 ```typescript TypeScript
-const agents = await client.listAgents();
+const agents = await client.agents.list();
 for (const agent of agents) {
   console.log(`${agent.name}: ${agent.description}`);
 }
@@ -341,7 +362,7 @@ print(f"Tools used: {response.tools_used}")
 ```
 
 ```typescript TypeScript
-const response = await client.agent('DataQualityPlannerAgent').call(
+const response = await client.agent('DataQualityPlannerAgent').invoke(
   'What data quality tests should I add for the customers table?'
 );
 console.log(response.response);
@@ -357,6 +378,8 @@ System.out.println(response.getResponse());
 ```
 
 </CodeGroup>
+
+Python uses `call()`. TypeScript and Java use `invoke()`.
 
 The response includes:
 
@@ -420,7 +443,14 @@ client.agent("DataQualityPlannerAgent")
 
 </CodeGroup>
 
-**Stream event types:**
+To receive only the text, use `stream_content()` in Python, `streamContent()` in TypeScript, or `streamContent()` / `streamContentIterator()` in Java:
+
+```python
+for chunk in client.agent("DataQualityPlannerAgent").stream_content("Analyze the orders table"):
+    print(chunk, end="", flush=True)
+```
+
+**Stream event types**:
 
 | Type | Fields | Description |
 |------|--------|-------------|
@@ -432,7 +462,8 @@ client.agent("DataQualityPlannerAgent")
 
 ### Multi-Turn Conversations
 
-The `Conversation` class automatically manages context across messages.
+In Python, the `Conversation` class manages context across messages. In TypeScript and Java, pass the
+`conversationId` from the previous response.
 
 <CodeGroup>
 
@@ -452,16 +483,50 @@ print(f"Conversation ID: {conv.id}")
 ```
 
 ```typescript TypeScript
-const conv = client.agent('DataQualityPlannerAgent').conversation();
+const agent = client.agent('DataQualityPlannerAgent');
 
-const r1 = await conv.send('Analyze the customers table');
+const r1 = await agent.invoke('Analyze the customers table');
 console.log(r1.response);
 
-const r2 = await conv.send('Create tests for the issues you found');
+const r2 = await agent.invoke('Create tests for the issues you found', {
+  conversationId: r1.conversationId,
+});
 console.log(r2.response);
+```
 
-console.log(`Turns: ${conv.turns}`);
-console.log(`Conversation ID: ${conv.id}`);
+```java Java
+InvokeResponse r1 = client.agent("DataQualityPlannerAgent")
+    .invoke("Analyze the customers table");
+System.out.println(r1.getResponse());
+
+InvokeResponse r2 = client.agent("DataQualityPlannerAgent")
+    .conversationId(r1.getConversationId())
+    .invoke("Create tests for the issues you found");
+System.out.println(r2.getResponse());
+```
+
+</CodeGroup>
+
+### Default Agent
+
+Call `agent()` with no name to talk to the default Collate AI agent, the planner that Collate AI chat uses. You don't create it first. When you don't pass a conversation ID, the SDK starts a new chat conversation, the same way the chat UI does.
+
+<CodeGroup>
+
+```python Python
+response = client.agent().call("Which tables have failing data quality tests?")
+print(response.response)
+```
+
+```typescript TypeScript
+const response = await client.agent().invoke('Which tables have failing data quality tests?');
+console.log(response.response);
+```
+
+```java Java
+InvokeResponse response = client.agent()
+    .invoke("Which tables have failing data quality tests?");
+System.out.println(response.getResponse());
 ```
 
 </CodeGroup>
@@ -491,6 +556,103 @@ async def main():
 
 asyncio.run(main())
 ```
+
+---
+
+## Skills and Bots
+
+List the skills you can give an agent and the bots that can run one. Both are read-only in the SDK. Skills are a Collate feature, so `client.skills` needs a Collate instance.
+
+<CodeGroup>
+
+```python Python
+for skill in client.skills.list():
+    print(f"{skill.name}: {', '.join(skill.tools)}")
+
+skill = client.skills.get("discoveryAndSearch")
+
+for bot in client.bots.list():
+    print(bot.name)
+
+bot = client.bots.get("ingestion-bot")
+```
+
+```typescript TypeScript
+const skills = await client.skills.list();
+const skill = await client.skills.get('discoveryAndSearch');
+
+const bots = await client.bots.list();
+const bot = await client.bots.get('ingestion-bot');
+```
+
+```java Java
+import io.openmetadata.ai.models.BotInfo;
+import io.openmetadata.ai.models.SkillInfo;
+import java.util.List;
+
+List<SkillInfo> skills = client.skills().list();
+SkillInfo skill = client.skills().get("discoveryAndSearch");
+
+List<BotInfo> bots = client.bots().list();
+BotInfo bot = client.bots().get("ingestion-bot");
+```
+
+</CodeGroup>
+
+---
+
+## Memories
+
+Manage [Context Center memories](https://docs.getcollate.io/ai-2-0/collate-ai/context-center/memories): list, get, create, delete, and search them. Memory search uses Collate's hybrid search, so `client.memories.search()` needs a Collate instance.
+
+```python
+from ai_sdk.models import (
+    CreateContextMemoryRequest,
+    EntityReference,
+    MemoryType,
+    MemoryVisibility,
+)
+
+# Create a memory attached to a table
+memory = client.memories.create(CreateContextMemoryRequest(
+    name="customers-pii-rule",
+    question="Which columns in customers hold PII?",
+    answer="email, phone and date_of_birth. Mask them in every export.",
+    memory_type=MemoryType.NOTE,
+    visibility=MemoryVisibility.SHARED,
+    primary_entity=EntityReference(id="<table-id>", type="table"),
+))
+
+# List memories, optionally for one entity
+memories = client.memories.list(primary_entity_fqn="sample_data.ecommerce_db.shopify.customers")
+
+# Search memories
+results = client.memories.search("PII columns", size=10)
+for hit in results.hits:
+    print(hit.score, hit.memory.question)
+
+# Get and delete (soft delete by default)
+memory = client.memories.get(memory.id)
+client.memories.delete(memory.id, hard_delete=False)
+```
+
+**Memory fields**:
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `name` | Yes | Stable system name |
+| `question` | Yes | The question or instruction the memory answers |
+| `answer` | Yes | The answer or guidance to keep |
+| `title` | No | Short title shown in Context Center |
+| `description` | No | Markdown description |
+| `memory_type` | No | `Preference`, `UseCase`, `Note` (default), `Runbook`, or `Faq` |
+| `memory_scope` | No | `EntityScoped` (default) or `UserGlobal` |
+| `visibility` | No | `Private` (default), `Entity`, or `Shared` |
+| `primary_entity` | No | Entity reference (`id`, `type`) the memory attaches to |
+| `related_entities` | No | Other entity references |
+| `tags` | No | Tag fully qualified names (FQNs), such as `PII.Sensitive` |
+
+TypeScript (`client.memories`) and Java (`client.memories()`) have the same `list`, `get`, `create`, `delete`, and `search` methods, with camelCase field names.
 
 ---
 
@@ -535,18 +697,44 @@ except AgentExecutionError as e:
 
 ### CLI
 
-```bash
-# Install
-curl -sSL https://raw.githubusercontent.com/open-metadata/ai-sdk/main/cli/install.sh | sh
+Download and extract the [AI SDK CLI 0.3.0 archive](https://github.com/open-metadata/ai-sdk/releases/tag/v0.3.0) for your operating system and architecture.
 
+```bash
 # Configure
 ai-sdk configure
 
 # Invoke an agent
 ai-sdk invoke DataQualityPlannerAgent "Analyze the customers table"
+
+# Chat with an agent
+ai-sdk chat DataQualityPlannerAgent
 ```
 
-The CLI provides an interactive TUI with markdown rendering and syntax highlighting.
+The `chat` command opens an interactive TUI with markdown rendering and syntax highlighting.
+
+| Command | What it does |
+|---------|--------------|
+| `ai-sdk configure` | Set the host and token. |
+| `ai-sdk invoke <agent> [message]` | Invoke an agent once. |
+| `ai-sdk chat [agent]` | Start an interactive chat. |
+| `ai-sdk agents list` / `info <name>` | List API-enabled agents, or show one. |
+| `ai-sdk personas list` / `get` / `create` | List, show, or create personas. |
+| `ai-sdk skills list` / `get` | List or show skills (Collate only). |
+| `ai-sdk bots list` / `get` | List or show bots. |
+| `ai-sdk memories list` / `get` / `create` / `delete` / `search` | Manage and search Context Center memories. `search` needs Collate. |
+
+`ai-sdk agents create` also exists but fails on 0.3.0. For more information, see [Create an Agent](#create-an-agent).
+
+**Options**:
+
+- `--profile <name>`: Use a saved profile with any command. Manage values and profiles with `configure set`, `get`, `list`, `list-profiles`, and `remove-profile`.
+- `--stream` (`invoke`): Stream the answer.
+- `--json` (`invoke`): Print the response as JSON.
+- `-t` (`invoke --stream`): Show the agent's thinking.
+- `-c <id>` (`invoke`, `chat`): Continue a conversation.
+- `-D` (`invoke`, `chat`): Use the default Collate AI agent instead of a named agent.
+
+With `chat`, omit the agent name to pick one from a menu. Run `ai-sdk <command> --help` for every option.
 
 ---
 
@@ -563,24 +751,37 @@ The MCP endpoint is available at `POST /mcp` using the [JSON-RPC 2.0](https://ww
 
 | Tool | Description |
 |------|-------------|
-| `search_metadata` | Search across all metadata in OpenMetadata (tables, dashboards, pipelines, topics, etc.) |
+| `search_metadata` | Search across all metadata in OpenMetadata (tables, dashboards, pipelines, topics, and more) |
 | `semantic_search` | AI-powered semantic search that understands meaning and context beyond keyword matching |
-| `get_entity_details` | Get detailed information about a specific entity by ID or fully qualified name |
+| `get_entity_details` | Get detailed information about one or more entities by fully qualified name |
 | `get_entity_lineage` | Get upstream and downstream lineage for an entity |
-| `create_glossary` | Create a new glossary in OpenMetadata |
-| `create_glossary_term` | Create a new term within an existing glossary |
+| `create_entity` | Create an entity, such as a glossary, glossary term, tag, domain, or article (2.0.2 and later; 2.0.0 and 2.0.1 have separate tools such as `create_glossary`) |
 | `create_lineage` | Create a lineage edge between two entities |
-| `patch_entity` | Update an entity's metadata (description, tags, owners, etc.) |
+| `patch_entity` | Update an entity's metadata (description, tags, owners, and more) |
 | `get_test_definitions` | List available data quality test definitions |
 | `create_test_case` | Create a data quality test case for an entity |
 | `root_cause_analysis` | Analyze root causes of data quality failures |
 
+<Note>
+
+**Known limits in SDK 0.3.0**:
+
+- Only the Python SDK has an MCP client. The TypeScript and Java SDKs 0.3.0 don't.
+- The Python SDK knows only a fixed list of tool names, from OpenMetadata 2.0.0 and 2.0.1. `list_tools()`, `as_langchain_tools()`, and `as_openai_tools()` skip any tool not on that list. Against OpenMetadata 2.0.2 and later, it leaves out `create_entity`, `describe_entity_type`, `company_context`, and `get_user_context`.
+- `call_tool()` takes an `MCPTool` value, not a string, so you can't call a tool that has no `MCPTool` constant. `call_tool("search_metadata", ...)` raises an error.
+- Some `MCPTool` constants name tools that OpenMetadata 2.0.2 and later no longer register, such as `MCPTool.CREATE_GLOSSARY` and `MCPTool.CREATE_GLOSSARY_TERM` (replaced by `create_entity`). Calling them fails.
+
+To reach every tool, call the [MCP endpoint](/v2.0.x/how-to-guides/mcp/connect) directly or use an MCP client library.
+
+</Note>
+
 ### Using MCP Tools Directly
 
-You can call MCP tools directly through the SDK client:
+You can call MCP tools directly through the Python SDK client. Pass an `MCPTool` value and the tool's own argument names, which are camelCase, such as `entityType`:
 
 ```python
 from ai_sdk import AISdk, AISdkConfig
+from ai_sdk.mcp.models import MCPTool
 
 config = AISdkConfig.from_env()
 client = AISdk.from_config(config)
@@ -591,28 +792,31 @@ for tool in tools:
     print(f"{tool.name}: {tool.description}")
 
 # Search for tables
-result = client.mcp.call_tool("search_metadata", {
+result = client.mcp.call_tool(MCPTool.SEARCH_METADATA, {
     "query": "customers",
-    "entity_type": "table",
-    "limit": 5,
+    "entityType": "table",
+    "size": 5,
 })
 print(result.data)
 
 # Get entity details
-result = client.mcp.call_tool("get_entity_details", {
-    "fqn": "warehouse.production.public.customers",
-    "entity_type": "table",
+result = client.mcp.call_tool(MCPTool.GET_ENTITY_DETAILS, {
+    "fqn": "sample_data.ecommerce_db.shopify.customers",
+    "entityType": "table",
 })
 print(result.data)
 
 # Get lineage
-result = client.mcp.call_tool("get_entity_lineage", {
-    "entity_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-    "upstream_depth": 3,
-    "downstream_depth": 2,
+result = client.mcp.call_tool(MCPTool.GET_ENTITY_LINEAGE, {
+    "entityType": "table",
+    "fqn": "sample_data.ecommerce_db.shopify.customers",
+    "upstreamDepth": 3,
+    "downstreamDepth": 2,
 })
 print(result.data)
 ```
+
+For more information about each tool's arguments, see the [MCP Tools Reference](/v2.0.x/how-to-guides/mcp/reference#available-tools).
 
 ### LangChain Integration
 
@@ -672,7 +876,7 @@ tools = client.mcp.as_langchain_tools(
 
 # Or exclude mutation tools
 tools = client.mcp.as_langchain_tools(
-    exclude=[MCPTool.PATCH_ENTITY, MCPTool.CREATE_GLOSSARY, MCPTool.CREATE_GLOSSARY_TERM]
+    exclude=[MCPTool.PATCH_ENTITY, MCPTool.CREATE_LINEAGE, MCPTool.CREATE_TEST_CASE]
 )
 ```
 
@@ -725,7 +929,6 @@ lineage_tools = client.mcp.as_langchain_tools(include=[
 curator_tools = client.mcp.as_langchain_tools(include=[
     MCPTool.GET_ENTITY_DETAILS,
     MCPTool.PATCH_ENTITY,
-    MCPTool.CREATE_GLOSSARY_TERM,
 ])
 
 llm = ChatOpenAI(model="gpt-4o")

@@ -2,6 +2,7 @@
 title: Looker Connector | Integrate BI with OpenMetadata Docs
 description: Connect Looker dashboards to OpenMetadata with our comprehensive connector guide. Setup instructions, configuration steps, and metadata extraction tips.
 sidebarTitle: Overview
+boost: 3
 ---
 import { ConnectorDetailsHeader } from '/snippets/components/ConnectorDetailsHeader/ConnectorDetailsHeader.jsx'
 import MetadataAgentDashboard from '/snippets/v2.1.x/connectors/metadata-agent/dashboard.mdx'
@@ -41,7 +42,7 @@ with read only access to the repository is required. Follow these steps from the
 <Tip>
 The GitHub credentials are completely optional. Without them, OpenMetadata cannot ingest metadata
 out of LookML Views, including their lineage to the source databases.
-Moreover, Looker lineage only supports LookML views configured with `sql_table_name` and `derived_table` in plain SQL.
+Moreover, Looker lineage only supports LookML views configured with `sql_table_name` and `derived_table` in plain SQL. A `sql_table_name` can also be a subquery in parentheses, which is parsed as SQL for lineage.
 Liquid variables are not yet supported.
 </Tip>
 
@@ -51,6 +52,17 @@ Liquid variables are not yet supported.
 - A refinement overrides the parameters it sets and keeps the rest. `extends` and field `filters` are appended.
 - OpenMetadata skips a refinement whose view isn't defined, and refinements in files under `imported_projects/`.
 - OpenMetadata doesn't enforce `final: yes`.
+
+## LookML Tier Tags
+
+Since OpenMetadata 2.1.2, a LookML tag of the form `Tier.<name>` on an explore, view, or measure sets the asset's Tier. For example, `tags: ["Tier.Tier1"]` sets **Tier1**.
+
+- **Existing Tier tags only**: The tag must already exist in the **Tier** classification. A Tier tag that doesn't exist is skipped, and the agent logs a warning. If an asset has several Tier tags, the first one is used.
+- **Other tags**: Every other LookML tag is still created under the `LookerTags` classification.
+- **A Tier set in OpenMetadata takes precedence**: If the asset already has a different Tier, or a glossary term on it carries a different Tier, the LookML Tier is skipped. On a data model, **Override Metadata** lets the LookML Tier replace the asset's own Tier, but not a Tier from a glossary term.
+- **Include Tags**: Tier tags are read only when **Include Tags** is on.
+
+If you ingested a `Tier.<name>` tag before OpenMetadata 2.1.2, its old `LookerTags` tag stays until an admin deletes it.
 
 ## Entity Mapping
 
@@ -132,6 +144,7 @@ Enter the connection details for Looker. The right-hand panel in the UI displays
 
 - **Client ID**: User's Client ID to authenticate to the SDK. This user should have privileges to read all the metadata in Looker.
 - **Host and Port**: URL to the Looker instance, for example, `https://my-company.region.looker.com`.
+- **Looker UI URL (optional)**: The URL people use to open Looker in a browser, when it differs from the API URL in **Host and Port**. OpenMetadata uses it for the dashboard and chart links it shows. If empty, the links use **Host and Port**. Available since OpenMetadata 2.1.
 
 **Authentication**
 

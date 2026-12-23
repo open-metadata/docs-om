@@ -52,7 +52,7 @@ Sections that aren't checked document an expectation for consumers. OpenMetadata
 | `name` | Required. Shown as **Contract Title** in the UI. |
 | `displayName`, `description` | Optional. The description supports Markdown. |
 | `owners` | Users or teams who own the contract. |
-| `reviewers` | Users or teams who approve status changes. Set through the API. See [Status and Approval](#status-and-approval). |
+| `reviewers` | Users or teams who approve status changes. Set them in the **Reviewers** field of the contract form, or through the API. See [Status and Approval](#status-and-approval). |
 | `entityStatus` | Contract status, shown as **Status** in the UI. See [Status and Approval](#status-and-approval). |
 | `effectiveFrom`, `effectiveUntil` | Dates the contract applies between. Set through the API. They're informational, and runs don't check them. |
 | `sourceUrl` | Link to where the contract is maintained, such as a Git repository. |
@@ -127,6 +127,8 @@ The quality section links data quality test cases to the contract. It's availabl
 
 When you save a contract with test cases, OpenMetadata creates a test suite for the contract and a pipeline that runs it. Each contract run triggers that pipeline. The run shows **Running** until the tests finish, then records how many passed. A test whose latest result is **Failed** or **Aborted** counts as a failure.
 
+Removing a test case from a contract's quality section unlinks it from the contract. It doesn't delete the test case. The contract stops running it, and the test keeps running only if the table has its own data quality pipeline scheduled. To stop the test completely, delete it from the table's **Data Observability** tab, under **Data Quality**.
+
 To define quality rules in an ODCS file and have OpenMetadata create the test cases, see [ODCS Import and Export](/v2.1.x/how-to-guides/data-contracts/odcs).
 
 ### SLA
@@ -188,6 +190,12 @@ Semantics rules that are disabled, or that apply to another entity type, are cou
 
 The **Contract** tab shows each section's result and an **Execution History** chart of past runs, 30 days by default. When the latest run is **Failed**, **Aborted**, or **Running**, the asset's header shows a button that opens the contract.
 
+Since OpenMetadata 2.1.2:
+
+- The **Contract** tab and the asset's header show **Running** while a run is in progress. They update when the run finishes, without a page reload, and stop checking after an hour.
+- The Approved stamp on the **Contract** tab appears only on an **Approved** contract.
+- On a table's **Asset Health** widget, a contract that has never run shows **Not run yet**. An inherited contract is one example.
+
 ## Data Product Inheritance
 
 A data product can have its own contract with semantics, security, SLA, and terms of use. Its assets inherit that contract when both of these are true:
@@ -216,7 +224,10 @@ A table inherits the contract of its database schema, so one contract on a schem
 OpenMetadata never combines the two. The table's own contract is combined with the inherited one in the same way as for [data product inheritance](#data-product-inheritance).
 
 - Only tables inherit from a schema. Other assets, such as stored procedures, don't.
-- A table with no contract of its own shows the inherited contract as a **Draft**.
+- A table with no contract of its own shows the inherited contract with the parent contract's status, **Approved**. Before OpenMetadata 2.1.2, it showed as **Draft**.
+- The **Data Contract Validation** application checks every table under an **Approved** schema contract.
+- **Run now** on a schema contract checks the schema first, then its tables in the background. A table that hasn't changed since its latest result is skipped. While that check runs, selecting **Run now** again doesn't start another.
+- Each table gets its own contract to hold its results. That contract is removed when the parent contract is deleted or is no longer **Approved**. It's also removed on the next application run after the table stops inheriting the contract. A contract that you gave your own rules, status, description, owners, or reviewers is kept.
 
 ## Contract Activity
 

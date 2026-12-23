@@ -10,6 +10,12 @@ OpenMetadata's MCP Server supports **OAuth 2.0 authentication**, allowing you to
 
 {/* TODO: Add hero image showing OAuth login flow in action */}
 
+## SSO Requirement for MCP OAuth
+
+If OpenMetadata uses an OpenID Connect (OIDC) SSO provider, configure OpenMetadata's SSO application as a **Confidential** client. The application must have a client secret and a Web platform redirect URI for the OpenMetadata OIDC callback. A **Public** client, such as an Azure AD single-page application registration, cannot complete the browser sign-in for MCP OAuth.
+
+This requirement applies to the SSO application that OpenMetadata uses to authenticate people. It does not require the MCP client registered through Dynamic Client Registration to be confidential. For Azure-specific steps, see [Configure Azure SSO](/v2.1.x/how-to-guides/admin-guide/sso/azure).
+
 ## Why OAuth 2.0?
 
 | | Personal Access Token (PAT) | OAuth 2.0 |
@@ -51,6 +57,21 @@ When you connect through an SSO provider or SAML, OpenMetadata shows an **Author
 Deny the request if you did not start the connection or do not recognize the address. Each approval can be used once. If the page reports that an approval is no longer valid, restart the connection from your MCP client.
 
 Basic authentication and LDAP don't show this page. Their login form names the client and the redirect address before you enter your password.
+
+## When Your Account Isn't Allowed
+
+Since OpenMetadata 2.1.1, if you sign in through SSO but your account isn't allowed to use OpenMetadata, the browser shows an **Access Denied** page that reads "Your account is not allowed to sign in to OpenMetadata." This happens when:
+
+- Self sign-up is off.
+- Your email domain isn't allowed.
+- Your email isn't verified.
+- Your email belongs to a different identity provider account.
+
+Ask your administrator for access. If you have no OpenMetadata account, the page reads "Your account is not registered in OpenMetadata."
+
+## Google Sign-In
+
+Google can send its issuer as `accounts.google.com`, without `https://`. Since OpenMetadata 2.1.1, MCP sign-in accepts both forms. In OpenMetadata 2.1.0, MCP sign-in with Google could fail with an `ID token issuer mismatch` error. Other providers must send the exact issuer.
 
 ## Supported Authentication Methods
 
@@ -111,7 +132,7 @@ OAuth tokens are handled entirely by your MCP client with no manual management n
 
 - **Access tokens** expire after 10 minutes. MCP clients use refresh tokens to obtain new access tokens.
 - **Refresh tokens** rotate each time the client uses them.
-- **Re-authenticate** when the current refresh token expires after 30 days of inactivity or is revoked.
+- **Re-authenticate** at least every 30 days. An MCP sign-in lasts at most 30 days, and refreshing doesn't extend it. You also re-authenticate when a token is revoked.
 
 To **revoke access** for an MCP client, use the OAuth 2.0 Token Revocation endpoint described under [Revoking Access](#revoking-access) below.
 
@@ -144,6 +165,9 @@ OpenMetadata's MCP OAuth implementation follows industry-standard security pract
 Set up OAuth authentication with your preferred MCP client:
 
 <CardGroup cols={2}>
+  <Card title="ChatGPT" href="/v2.1.x/how-to-guides/mcp/chatgpt">
+    Connect OpenMetadata as a custom MCP server in ChatGPT.
+  </Card>
   <Card title="Claude Desktop" href="/v2.1.x/how-to-guides/mcp/claude">
     Connect via Anthropic's AI assistant.
   </Card>
@@ -156,8 +180,20 @@ Set up OAuth authentication with your preferred MCP client:
   <Card title="Claude Code" href="/v2.1.x/how-to-guides/mcp/claude-code">
     Connect via Claude Code CLI.
   </Card>
+  <Card title="Codex" href="/v2.1.x/how-to-guides/mcp/codex">
+    Connect via OpenAI Codex CLI or its IDE extension.
+  </Card>
+  <Card title="Gemini CLI" href="/v2.1.x/how-to-guides/mcp/gemini">
+    Connect via Google's Gemini CLI.
+  </Card>
   <Card title="Goose" href="/v2.1.x/how-to-guides/mcp/goose">
     Connect via Block's open-source AI agent.
+  </Card>
+  <Card title="Databricks Genie" href="/v2.1.x/how-to-guides/mcp/databricks">
+    Connect Databricks agents through a Unity Catalog MCP Service.
+  </Card>
+  <Card title="Snowflake Cortex" href="/v2.1.x/how-to-guides/mcp/snowflake-cortex">
+    Connect Cortex Agents through a Snowflake external MCP server.
   </Card>
 </CardGroup>
 
@@ -181,6 +217,31 @@ OpenMetadata's MCP OAuth implementation uses **OAuth 2.0 Dynamic Client Registra
 | `GET /.well-known/oauth-protected-resource` | OAuth 2.0 protected resource metadata (RFC 9728) |
 | `POST /mcp/register` | Dynamic client registration |
 
+## SSO Handler Not Initialized During MCP Sign-In
+
+The MCP browser sign-in can fail with the following message:
+
+```text
+SSO authentication is not available. SSO handler not initialized.
+```
+
+This error occurs when OpenMetadata's OIDC SSO configuration uses a **Public** client. MCP OAuth requires the SSO provider configuration to use a **Confidential** client.
+
+<Warning>
+Changing the SSO configuration can sign people out or lock everyone out if the replacement configuration cannot sign in. Before resetting SSO, confirm that you have a tested Basic Authentication administrator account and deployment access.
+</Warning>
+
+To correct the SSO configuration:
+
+1. In your identity provider, configure a confidential web application with a client secret and the OpenMetadata OIDC callback URL as a Web platform redirect URI.
+2. In OpenMetadata, reset the saved SSO configuration and recreate the provider with **Client Type** set to **Confidential**. **Client Type** cannot be changed after you save an SSO configuration.
+3. Click **Test Login** and complete a successful sign-in before you save the replacement configuration.
+4. Retry the connection from the MCP client.
+
+For Azure AD, do not register the OpenMetadata callback only under the **Single-page application** platform. Register it under **Web**, configure a client secret, and follow the [Azure confidential client settings](/v2.1.x/how-to-guides/admin-guide/sso/azure#client-specific-fields).
+
+As an interim option, configure the MCP client to send a [Personal Access Token or Bot JWT Token](/v2.1.x/how-to-guides/mcp#authentication) as a bearer token instead of starting OAuth. Use a Personal Access Token for a short personal test and a Bot JWT Token for unattended or recurring access.
+
 ## Token Lifetimes
 
 OAuth tokens are handled entirely by your MCP client with no manual management needed.
@@ -189,9 +250,13 @@ OAuth tokens are handled entirely by your MCP client with no manual management n
 |-----------|---------|-------|
 | **Access token** | 10 minutes | Short-lived to limit exposure. Automatically refreshed by the client |
 | **Authorization code** | 10 minutes | Single-use. Expires if the login flow stalls |
-| **Refresh token** | 30 days | Grants new access tokens without re-authentication. Expires after 30 days of inactivity |
+| **Refresh token** | 30 days from sign-in | Grants new access tokens without re-authentication. Each refresh returns a new refresh token |
 
-Refresh tokens rotate each time the client uses them. Re-authenticate when the current refresh token expires after 30 days of inactivity or is revoked. To **revoke access** for an MCP client, use the OAuth 2.0 Token Revocation endpoint described under [Revoking Access](#revoking-access) below.
+An MCP sign-in lasts at most 30 days. Refreshing doesn't extend it, so every MCP client signs in again at least every 30 days. In OpenMetadata 2.0, each refresh granted a fresh 30 days.
+
+Deleting a user or resetting their password ends that user's MCP sign-ins on every client at once.
+
+To end a client's access as an admin, see [Manage Registered Clients](#manage-registered-clients). A client can also revoke its own tokens, as described in [Revoking Access](#revoking-access).
 
 ## Rate Limits
 
@@ -237,8 +302,8 @@ Read-only Mode exposes only the tools that do not change metadata, such as searc
 3. In the **Configuration** tab, turn on **Read-only Mode**.
 4. Click **Save**.
 
-- **Turning it on**: Write tools are refused right away. They leave the tool list that clients see after the server restarts.
-- **Turning it off**: Write tools become available again after a restart.
+- **Turning it on**: Write tools are refused right away and leave the tool list. A client that already listed the tools sees the change the next time it lists them.
+- **Turning it off**: Write tools return to the tool list and can be called again, with no restart.
 
 ### Disabling Individual Tools
 
@@ -249,16 +314,51 @@ Read-only Mode exposes only the tools that do not change metadata, such as searc
 3. In the **Configuration** tab, select the tools to turn off under **Disabled Tools**. The list shows the tools registered on your server.
 4. Click **Save**.
 
-- **Disabling a tool**: Calls to it are refused right away. It leaves the tool list after the server restarts.
-- **Enabling it again**: The change applies after a restart.
+- **Disabling a tool**: Calls to it are refused right away, and it leaves the tool list. A client that already listed the tools sees the change the next time it lists them.
+- **Enabling it again**: The change applies right away, with no restart.
 - **New tools**: A tool added by an upgrade is available until you disable it.
 - **Unknown names**: A name that matches no registered tool is ignored.
 
 Administrators can also read the registered tool names with `GET /api/v1/system/mcp/tools` (admin only), and save the `disabledTools` list through the `PUT /api/v1/system/mcp/config` API.
 
+You can also save the `mcpConfiguration` setting through `PUT` or `PATCH /api/v1/system/settings`. Since OpenMetadata 2.1.2, a change saved this way applies without a restart. Each server applies it when its settings watcher next checks for changes, every 10 seconds by default. A change saved through `PUT /api/v1/system/mcp/config` applies right away on the server that saved it.
+
+## MCP Server Settings
+
+Administrators can control how MCP clients register and where sign-ins may return. Navigate to **Settings** > **Applications**, click the **MCP Server** application, and open the **Configuration** tab:
+
+- **Enable MCP Server**: Lets MCP clients connect. Turning it off stops new MCP requests and sign-ins, but keeps registered clients and their grants. For more information, see [Turning MCP Off](/v2.1.x/how-to-guides/mcp#turning-mcp-off).
+- **Allow Dynamic Client Registration**: Lets new clients register without an admin registering them first. Turning it off stops new registrations and removes `registration_endpoint` from the discovery document. Existing clients keep working.
+- **Allowed Redirect Hosts**: The HTTPS hosts that may receive the authorization code, for example `app.example.com`. Enter exact host names, without a scheme, path, or wildcard. Matching ignores case. An empty list allows any HTTPS host.
+- **Allow Loopback Redirects**: Allows callbacks to `localhost` and loopback IP addresses. Desktop clients may need these.
+- **Allow Native App Redirects**: Allows the private callback schemes that native applications use. Turning it off may stop those clients from connecting.
+
+Click **Save** to apply your changes. These settings apply to new sign-ins. They don't end access that clients already have. To end it, revoke the client's tokens or remove the client.
+
+## Manage Registered Clients
+
+Each MCP client that connects registers itself with OpenMetadata. Admins can review and revoke registered clients in the **Registered MCP clients** tab of the **MCP Server** application. The tab lists each client's name, client ID, redirect URLs, creation time, and active access and refresh tokens. For each client, you can:
+
+- **Revoke tokens**: Ends existing access for all users of the client and cancels pending sign-ins. The client stays registered, so users can authorize it again.
+- **Remove client**: Removes the client's registration and ends access for all its users. The client can register again while **Allow Dynamic Client Registration** is on. To block new registrations, turn that setting off or limit **Allowed Redirect Hosts**.
+
+Admins can do the same through the API. Non-admins get `403`.
+
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /api/v1/mcp/clients` | Lists registered clients with their ID, name, redirect addresses, registration time, and active token counts. Use `limit` (1 to 1,000, default 100) and `after` (a client ID) to page. |
+| `DELETE /api/v1/mcp/clients/{clientId}/tokens` | Revokes the client's tokens and pending approvals but keeps it registered. Users must sign in again. |
+| `DELETE /api/v1/mcp/clients/{clientId}` | Removes the client and everything granted to it. |
+
+The list never shows secrets or tokens. An unknown client ID returns `404`.
+
 ## Revoking Access
 
-MCP clients can revoke an access or refresh token directly using the OAuth 2.0 Token Revocation endpoint ([RFC 7009](https://datatracker.ietf.org/doc/html/rfc7009)), advertised as `revocation_endpoint` in the OAuth discovery document. Revoking a refresh token prevents future refreshes. Already-issued access tokens are signed JWTs validated statelessly, so they can remain valid until their 10-minute expiry. There is currently no separate admin-side option to revoke an MCP client's access. Revocation is a client-initiated action using its registered credentials.
+MCP clients can revoke their own access or refresh tokens through the OAuth 2.0 Token Revocation endpoint ([RFC 7009](https://datatracker.ietf.org/doc/html/rfc7009)), advertised as `revocation_endpoint` in the OAuth discovery document. A client can revoke only the tokens issued to it.
+
+- **Access tokens**: OpenMetadata stores issued access tokens. A revoked access token is refused on the next call on every OpenMetadata server.
+- **Refresh tokens**: Revoking a refresh token prevents future refreshes, and also ends the access tokens issued with it.
+- **After revoking**: The client must complete a new sign-in and consent flow.
 
 The revocation endpoint requires the client identity that [Dynamic Client Registration](#how-the-connection-works-under-the-hood) issued. Confidential clients use a `client_id` and `client_secret`. Public clients registered with `token_endpoint_auth_method: none` use their `client_id` without a secret.
 

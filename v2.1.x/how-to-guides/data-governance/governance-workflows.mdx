@@ -8,7 +8,7 @@ sidebarTitle: Governance Workflows
 
 Governance workflows can respond to changes on specific data assets and route an entity based on its metadata. OpenMetadata 2.1 adds entity-specific trigger fields, support for column custom-property changes, and Data Product count conditions.
 
-You need permission to create or edit a Workflow Definition. You also need the `Deploy` operation to deploy the completed workflow.
+You need `EditAll` on Workflow Definition to edit, save, and redeploy a workflow. For more information, see [Who Can View and Edit Governance Workflows](/v2.1.x/how-to-guides/data-governance/workflow-access-control).
 
 ## Choose Which Changes Trigger a Workflow
 
@@ -33,7 +33,7 @@ If **Include Fields** is empty, any supported common or entity-specific field ca
 
 Use the Table `columns` field to respond when a custom property on any column changes.
 
-1. Go to **Govern** > **Workflows**, create or edit a workflow, and select the start node.
+1. Go to **Governance** > **Workflows**, create or edit a workflow, and select the start node.
 2. Under **Data Asset**, select **Table**. Select **Dashboard Data Model** instead when the custom property belongs to a dashboard data model column.
 3. Set **Trigger Type** to **Event Based**.
 4. Under **Include Fields**, select `columns`.
@@ -76,11 +76,10 @@ The **Check Condition** node provides two numeric fields when the workflow evalu
 For example, use `Asset Count > 0` to continue only when the Data Product contains an asset, or `Output Port Count > 0` to require at least one output port.
 
 1. Configure the start node with **Data Product** selected under **Data Asset**. The count fields are not available when the start node processes Tables or another entity type.
-2. Add a **Check Condition** node. If you changed the start node after adding this node, close and reopen its configuration so the field list refreshes.
+2. Click the workflow's **Check Condition** node. If you changed the start node, close and reopen the node's configuration so the field list refreshes.
 3. In the condition builder's **Field** list, select **Asset Count** or **Output Port Count**. Do not select **Data Product**. That option represents an entity relationship and provides operators such as **Is** and **Is Not**.
 4. Select `>` and enter `0` to require at least one item.
-5. Connect the true and false branches to the appropriate next steps.
-6. Save and deploy the workflow.
+5. Save and deploy the workflow.
 
 <img
   src="/public/images/how-to-guides/governance/workflows/data-product-asset-count-condition.png"
@@ -102,7 +101,55 @@ To validate both requirements, add conditions for `assetsCount > 0` and `outputP
 
 An event-based start node has an **Approval Mode** setting with two options. **Default** publishes edits immediately and runs the workflow afterward. **Enforce** holds each edit as a change request until a reviewer approves it.
 
-In an Enforce workflow, add a **User Approval** task. Approving the task publishes the held edit, and rejecting it discards the edit. For the requester and reviewer experience, see [Approval-Gated Changes](/v2.1.x/how-to-guides/data-governance/approval-gated-changes).
+In an Enforce workflow, a **User Approval** task decides each held edit. Approving the task publishes the held edit, and rejecting it discards the edit. For the requester and reviewer experience, see [Approval-Gated Changes](/v2.1.x/how-to-guides/data-governance/approval-gated-changes).
+
+## Start a Workflow From Bot Changes
+
+By default, a change that a bot makes doesn't start an event-based workflow, and an Enforce workflow doesn't hold it. To have a bot's changes reviewed, for example a bot that proposes glossary terms, list the bot in **Triggering Bots** on the start node. This setting is available since OpenMetadata 2.1.2.
+
+- **Default mode**: A change by a listed bot runs the workflow, the same way a person's change does.
+- **Enforce mode**: An edit by a listed bot is held for review as a change request. For more information, see [Approval-Gated Changes](/v2.1.x/how-to-guides/data-governance/approval-gated-changes).
+- **Bots you can list**: Only bots that an admin created. System bots, such as `ingestion-bot` and `governance-bot`, and the bots of applications can't be listed. The picker hides them, and saving a workflow that lists one fails.
+- **Workflow automation**: A change that a workflow makes as `governance-bot` never starts a workflow, whatever the list contains.
+- **Deleted bots**: A listed bot that is deleted later starts nothing, and it doesn't block other edits to the workflow.
+
+The list is empty by default, so existing workflows behave as before.
+
+To let a bot start a workflow:
+
+1. Go to **Governance** > **Workflows**, open the workflow, and click **Edit Workflow**.
+2. Select the start node, and make sure **Trigger Type** is **Event Based**.
+3. Under **Triggering Bots**, select the bots whose changes should start the workflow.
+
+    <img src="/public/images/how-to-guides/governance/workflows/triggering-bots.png" width="450" alt="Start Node Configuration panel with Trigger Type set to Event Based and the Triggering Bots list open" />
+
+4. Save the workflow.
+
+In the workflow definition, the list is the `triggeringBots` field of an `eventBasedEntity` trigger's `config`:
+
+```json
+{
+  "trigger": {
+    "type": "eventBasedEntity",
+    "config": {
+      "entityTypes": ["glossaryTerm"],
+      "events": ["Created", "Updated"],
+      "triggeringBots": ["glossary-proposal-bot"]
+    }
+  }
+}
+```
+
+## Workflows Start on Inherited Changes
+
+Some fields of an asset come from its parent, for example the owners that a glossary term inherits from its glossary. Since OpenMetadata 2.1.2, when such a field changes on the parent, event-based workflows also start for the assets that inherit it:
+
+- **Which workflows start**: Workflows in **Default** approval mode that listen to **Updated**. The workflow reads the asset with its inherited values. **Include Fields**, **Exclude Fields**, and the filter apply as if the asset itself had changed. You can't turn this off.
+- **Which workflows don't start**: Workflows that listen only to **Created**, and Enforce workflows.
+- **Decided assets stay decided**: A workflow that sets an asset's status, such as the glossary term approval workflow or a lifecycle workflow, doesn't start for an asset whose review already ended (**Approved**, **Rejected**, **Deprecated**, or **Archived**). Workflows that don't set the status still start.
+- **Who made the change**: Nobody edited the asset itself, so the run acts as `governance-bot`. A condition such as "updated by a reviewer" sees `governance-bot`, not the person who edited the parent.
+
+Existing workflows start on inherited changes after the upgrade without any change.
 
 ## Approval Task Thresholds and Voting
 
@@ -141,26 +188,181 @@ Each workflow run records how its approval steps were decided, and the UI shows 
 
 Workflows that already exist record decisions after you upgrade. You don't need to change them.
 
-### Assignees When an Asset Has No Owner
+### When No One Else Can Approve
 
-A **User Approval** task goes to the reviewers or owners that the node selects. When none of them resolve for an asset, set `cascadeOwners` to `true` in the node's `assignees` configuration. OpenMetadata then looks for assignees in this order and uses the first level that resolves to anyone:
+The **If no one else can approve** setting of a **User Approval** node decides what happens when the node finds no approver for an asset, or when its only approver is the person who made the change. OpenMetadata never asks the person who made a change to approve it. This setting is available since OpenMetadata 2.1.2.
 
-1. The owners of the asset's service.
-2. The owners of the asset's domains.
-3. The administrators, except the person who made the request. This step applies when `emptyAssigneeStrategy` is `assignAdmins`.
+| Option | Stored value | What happens |
+|---|---|---|
+| **Approve automatically** (default) | `none` | The change is approved automatically, with no task. |
+| **Assign to admins** | `assignAdmins` | The task goes to the admins other than the person who made the change. If there are none, it goes to the asset's owners. |
+| **Service and domain owners, then assign to admins** | `serviceAndDomainOwners` | The task goes to the owners of the asset's service, then to the owners of its domains. Assets without a service, such as glossary terms, go straight to their domain owners. If no owner is found, the task goes to the admins other than the person who made the change. |
+| **Domain owners, then assign to admins** | `domainOwners` | The task goes to the owners of the asset's domains. If no owner is found, the task goes to the admins other than the person who made the change. |
+
+<img src="/public/images/how-to-guides/governance/workflows/user-approval-if-no-one-else-can-approve.png" alt="User Approval node settings with the If no one else can approve dropdown open, showing Approve automatically, Assign to admins, Service and domain owners, then assign to admins, and Domain owners, then assign to admins" />
+
+- **Workflows started by a task**: In a workflow whose trigger is `noOp`, such as the default `SuggestionTaskWorkflow`, the task is never approved automatically. There, **Approve automatically** shows as **Go to the asset's owners**: the task stays open and goes to the asset's owners, if any.
+- **Keep open, unassigned**: The stored value `wait` opens a task with no one assigned, and the workflow waits on it. The workflow builder doesn't offer this option, but a node that already stores it still shows it.
+
+In the workflow definition, the setting is the `emptyAssigneeStrategy` field of the node's `assignees` configuration:
 
 ```json
 {
   "assignees": {
     "addReviewers": true,
     "addOwners": true,
-    "cascadeOwners": true,
-    "emptyAssigneeStrategy": "assignAdmins"
+    "emptyAssigneeStrategy": "serviceAndDomainOwners"
   }
 }
 ```
 
-The default `SuggestionTaskWorkflow` uses these settings from OpenMetadata 2.1.1, so a suggestion task on an asset with no owner goes to the service owners, then the domain owners, then the administrators.
+The default `SuggestionTaskWorkflow` uses `serviceAndDomainOwners`, so a suggestion task on an asset with no reviewer goes to the service owners, then the domain owners, then the admins.
+
+<Warning>
+**`cascadeOwners` is removed in OpenMetadata 2.1.2.** The upgrade replaces it in every stored approval node:
+
+- A node with `cascadeOwners` set to `true` now stores `serviceAndDomainOwners`, whatever `emptyAssigneeStrategy` it had. If that node used `none` or `wait`, its task now ends with the admins instead of being approved automatically or waiting.
+- A node with `cascadeOwners` set to `false` keeps its `emptyAssigneeStrategy`.
+
+An API call or a workflow exported before 2.1.2 that still sends `cascadeOwners` is rejected with a 400 error. Remove the field from such payloads.
+</Warning>
+
+### Proposed Changes Since the Approval Started
+
+Since OpenMetadata 2.1.2, the **Proposed Changes** card of an approval task lists every change made to the asset since its approval cycle began, not only the latest edit. Rejecting the task undoes the reviewed changes, newest first. It also returns the asset's status to the decision recorded before the cycle began, or to **Rejected** when there is none.
+
+If OpenMetadata can't read the whole history of the cycle, for example because the cycle has more than 200 versions, the card shows the warning "Part of this approval cycle's history could not be read, so earlier changes may be missing from this list."
+
+### Approval Assignees Follow Inherited Changes
+
+Since OpenMetadata 2.1.2, an open approval task follows changes to the people it is assigned through. When an asset's owners or reviewers change, or the asset moves to another parent or glossary, OpenMetadata recalculates in the background the assignees of the open approval tasks for that asset and for the assets under it.
+
+- **Which tasks**: Only approval steps of workflows that start from asset changes. Tasks of workflows that a task starts, such as description or suggestion requests, and tasks created by hand keep their assignees.
+- **Reassigned tasks**: A task that someone reassigned by hand keeps its assignees.
+- **Votes**: Votes already cast stay. The approval and rejection thresholds are recalculated for the new assignees.
+- **Nobody left**: When the step's rule finds nobody, the step's **If no one else can approve** setting decides, as it did when the task opened.
+- **CSV import**: A change made by CSV import doesn't update these tasks.
+
+### Approval Tasks When a Workflow Is Suspended or Deleted
+
+Since OpenMetadata 2.1.2, suspending a workflow stops new runs only:
+
+- **Open runs finish**: A run that already started keeps going, so its approval tasks can still be approved or rejected, and the run finishes as the workflow defines.
+- **New runs**: While the workflow is suspended, changes don't start it, and starting it manually is refused.
+- **Soft delete**: Soft-deleting a workflow that has open runs suspends it the same way, so those runs can finish. A soft delete still cancels the workflow's change requests. Only a hard delete removes open runs.
+- **Restore**: Restoring a soft-deleted workflow resumes it, unless it was suspended before the delete.
+
+## Edit Workflow Nodes
+
+OpenMetadata can't add nodes to a workflow or create a workflow in the Workflow Builder. You can change the settings of the nodes in an existing workflow. Adding nodes and creating workflows are Collate features.
+
+To change a node's settings:
+
+1. Open the workflow.
+2. Click **Edit Workflow**. Workflows that tasks start, such as **Request Approval Task Workflow**, don't show **Edit Workflow**, so you can view their nodes but not change them.
+3. Click the node, change its settings, and click **Save**.
+
+The sections below describe each node and the built-in workflows that contain it.
+
+<Note>
+**Note**: **Policy Enforcement** and **Git Sink** nodes are Collate features. A workflow that uses Policy Enforcement fails with "policyAgentTask is a Collate-only feature". A workflow that uses Git Sink fails with "No sink provider registered for type: git".
+</Note>
+
+## Detect Field Change
+
+The **Detect Field Change** node checks which fields changed in the asset update that started the workflow. Use it to run a step only when a specific field changes. For example, send a change to review only when someone edits the tags or the description.
+
+To configure it:
+
+1. Open a workflow that contains a **Detect Field Change** node, such as **Glossary Approval Workflow** or **Metric Approval Workflow**. Click **Edit Workflow**, and click the node.
+2. Enter a **Display Name**. Optional: Enter a **Description**.
+3. Click **AND** or **OR**:
+    - **OR** (default): The node is true when at least one rule matches.
+    - **AND**: The node is true only when every rule matches.
+4. Add one or more rules. For each rule, select a field and one or more values. The fields include **Name**, **Display Name**, **Description**, **Owners**, **Reviewers**, **Tags**, **Certification**, **Domains**, **Data Products**, **Glossary Terms**, **Synonyms**, **Related Terms**, **References**, **Experts**, and **Extension**. Click the plus icon to add another rule.
+
+    <img src="/public/images/v2.1.x/how-to-guides/governance-workflows/detect-field-change-config.png" alt="Detect Field Change panel with Display Name, Description, the AND and OR buttons, and the Select field list showing Name, Display Name, fullyQualifiedName, Description, Owners, and Reviewers" />
+
+5. Click **Save**.
+
+How the node matches a rule:
+
+- **Changed fields**: The node looks at the fields that were added, updated, or deleted in the change.
+- **Value matching**: A rule matches when the changed field has that name and its value contains one of the rule's values. For tags, the node compares against the tag's fully qualified name, for example `PII.Sensitive`.
+- **No rules**: A node with no rules is always true.
+- **New assets**: When the asset is newly created, there is no field change to check, so the node is true.
+
+The node has two output branches, **True** and **False**.
+
+## Revert Changes
+
+The **Revert Changes** node undoes a change to an asset by restoring the asset to its last approved version. Use it on the rejected branch of a **User Approval** task, so a rejected edit doesn't stay on the asset. The default Glossary Approval workflow uses it this way.
+
+**Glossary Approval Workflow** and **Metric Approval Workflow** contain this node. To configure it, click **Edit Workflow**, click the node, enter a **Display Name**, and click **Save**. The node has no other settings. The panel shows "This node will restore the entity back to its last approved version."
+
+<img src="/public/images/v2.1.x/how-to-guides/governance-workflows/revert-changes-config.png" alt="Revert Changes panel with Display Name and Description fields and the message This node will restore the entity back to its last approved version" />
+
+- **What it restores**: The most recent earlier version that was approved. If the asset has no approved version, OpenMetadata keeps the current version and sets its status to **Rejected**.
+- **Who made the change**: OpenMetadata records the revert as made by the user who rejected the change, or by `governance-bot` when no user is known.
+
+Revert Changes has no output branches.
+
+## Check Condition
+
+The **Check Condition** node checks whether the asset matches a set of rules. Use it to route a workflow by the asset's current values, for example to send only tables in a specific domain for review.
+
+To configure it:
+
+1. Open a workflow that contains a **Check Condition** node, such as **Glossary Approval Workflow**, **Metric Approval Workflow**, or **AI Asset Approval Workflow**. Click **Edit Workflow**, and click the node.
+2. Enter a **Display Name**. Optional: Enter a **Description**.
+3. In **Rules to Check**, build the rules that the asset must match.
+4. Click **Save**.
+
+The node has two output branches. The **True** branch runs when the asset matches the rules, and the **False** branch runs when it doesn't.
+
+## Set Action
+
+The **Set Action** node changes one field on the asset. Use it to apply a value automatically, for example to add a tag or set a tier after an approval.
+
+To configure it:
+
+1. Open a workflow that contains a **Set Action** node, such as **Glossary Approval Workflow**, **Metric Approval Workflow**, or **AI Asset Approval Workflow**. Click **Edit Workflow**, and click the node.
+2. Enter a **Display Name**. Optional: Enter a **Description**.
+3. In **Field Name**, select the field to change: **Tags**, **Description**, **Display Name**, **Glossary Terms**, **Tier**, **Status**, or **Certification**.
+4. In **Field Value**, enter or select the value. The control changes with the field, for example a tag picker for **Tags**.
+5. Click **Save**.
+
+How the node changes each field:
+
+- **Tags and Glossary Terms**: The node adds the values to the asset as automated labels and keeps the existing ones. It replaces an existing tag only when the new tag is mutually exclusive with it. An empty value changes nothing.
+- **Tier**: The node replaces the asset's current tier. An empty value changes nothing.
+- **Description, Display Name, and Certification**: The node replaces the current value. An empty value clears the field.
+- **Status**: The node sets the asset's lifecycle stage. For more information, see [Set a Stage from a Workflow](#set-a-stage-from-a-workflow).
+- **Removing tags**: The node can't remove tags or glossary terms. To undo tags that a workflow added, remove them from the asset, or use a **Revert Changes** node to restore the last approved version.
+
+Set Action has no output branches.
+
+## Request Approval
+
+The **Request Approval** node creates an approval task and waits for a decision. On the canvas, the node is labeled **User Approval**. Most built-in workflows contain one. Use it when owners, reviewers, or named users must approve a change before the workflow continues.
+
+To configure it:
+
+1. Open a workflow that contains a **User Approval** node, such as **Glossary Approval Workflow**. Click **Edit Workflow**, and click the node.
+
+    <img src="/public/images/v2.1.x/how-to-guides/governance-workflows/request-approval-node.png" alt="Request Approval Task Workflow canvas with Start, a User Approval node named Review Task, and Approve and Reject branches to End nodes" />
+
+2. Enter a **Display Name**. Optional: Enter a **Description**.
+3. Under **Approvers**, select **Owners**, **Reviewers**, or both. **Reviewers** is selected by default. For assets that don't support reviewers, owners act as approvers.
+4. Optional: In **Additional Approvers**, select specific users.
+5. Set **Approval Threshold** and **Rejection Threshold**, the number of approvals or rejections that decide the task. Both default to `1`.
+
+    <img src="/public/images/v2.1.x/how-to-guides/governance-workflows/request-approval-config.png" alt="Review Task panel with Display Name, Description, Approval Threshold, Rejection Threshold, the Reviewers and Owners approver options, and Additional Approvers" />
+
+6. Optional: In an **Enforce** workflow, turn on **Allow partial decisions** so reviewers can approve or reject each change in a request separately. Agreed changes are published, and the rest stay on the same task.
+7. Click **Save**.
+
+The node has two output branches, **Approve** and **Reject**. For more information about thresholds, voting, and assignees, see [Approval Task Thresholds and Voting](#approval-task-thresholds-and-voting).
 
 ## Naming Rules
 
@@ -170,6 +372,57 @@ OpenMetadata uses some names you enter to build the variables that the workflow 
 - **Expiry timer variables**: The `durationVariable` and `dateVariable` of an approval task's `expiryTimer`.
 
 OpenMetadata rejects a workflow definition that uses other characters when you save it, including a definition created through the API. Other node types accept a wider set of characters in their names. Use **Display Name** for a readable label.
+
+## Lifecycle Stages
+
+A lifecycle stage shows where an asset is in its review process. Since OpenMetadata 2.1, every data asset stores its stage in the `entityStatus` field. The UI labels this field **Status**.
+
+### Available Stages
+
+OpenMetadata uses a fixed set of stages. You can't add your own.
+
+- Draft
+- In Review
+- Approved
+- Archived
+- Deprecated
+- Rejected
+- Unprocessed
+
+New assets start as **Unprocessed**. Glossary terms and metrics start as **Draft** when they have reviewers and as **Approved** when they don't. An update, CSV import, or upsert that doesn't include a stage keeps the asset's current stage.
+
+To see the stages each asset type uses, the moves allowed between them, and the active workflows that own them, call:
+
+```bash
+GET /api/v1/metadata/types/lifecycleStages
+```
+
+Add `?index=` with an asset type to see one type. A move that isn't allowed for the asset type returns a `400` error.
+
+### Set a Stage from a Workflow
+
+To change a stage from a workflow, set a **Set Action** node's **Field Name** to **Status**, and pick the stage as its value. The stage list comes from the lifecycle stages API.
+
+A workflow owns the stage of an asset type when all of these are true:
+
+- The workflow is deployed and not suspended.
+- The workflow is triggered by that asset type.
+- The workflow has a node that sets the stage.
+
+While a workflow owns the stage, changing it any other way returns a `403` error that names the workflow. To change the stage by hand, suspend the workflow first. AI assets aren't affected by this rule.
+
+<Note>
+The default **GlossaryTermApprovalWorkflow** and **MetricApprovalWorkflow** own the stage of glossary terms and metrics. While they're active, a direct update to a glossary term's or metric's stage returns `403`.
+</Note>
+
+### Find Assets by Stage
+
+You can find assets by stage in these ways:
+
+- In **Explore**, use the **Status** quick filter.
+- In advanced search, use the `entityStatus` field, shown as **Status**.
+
+Metric pages show the stage as a badge in the page header, except for **Unprocessed**. Glossary terms, domains, data products, and data contracts show their stage in their own badges.
 
 ## Verify the Workflow
 

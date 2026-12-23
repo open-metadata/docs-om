@@ -2,6 +2,7 @@
 title: PowerBI Connector | OpenMetadata Integration Documentation
 description: Connect Power BI to OpenMetadata with our comprehensive dashboard connector guide. Setup instructions, configuration tips, and metadata extraction made simple.
 sidebarTitle: Overview
+boost: 3
 ---
 import { ConnectorDetailsHeader } from '/snippets/components/ConnectorDetailsHeader/ConnectorDetailsHeader.jsx'
 import MetadataAgentDashboard from '/snippets/v2.1.x/connectors/metadata-agent/dashboard.mdx'
@@ -34,7 +35,7 @@ Before configuring the PowerBI connector, make sure the following requirements a
 To access the PowerBI APIs and import dashboards, charts, and datasets from PowerBI into OpenMetadata, a `PowerBI Pro` license is necessary.
 </Warning>
 <Tip>
-PowerBI dataflows are not yet supported.
+OpenMetadata ingests Power BI dataflows as data models. For more information, see [Dataflows and Snowflake Native Queries](#dataflows-and-snowflake-native-queries).
 </Tip>
 <Tip>
 OpenMetadata does not support Power BI usage ingestion because the Power BI Usage API does not support Service Principal authentication.
@@ -65,6 +66,12 @@ For more information please visit the PowerBI official documentation [here](http
 
 OpenMetadata creates lineage from PowerBI data models to Databricks tables for both Databricks connectors in PowerBI: **Databricks** and **Databricks (Multicloud)**. To get this lineage, first ingest the Databricks tables into OpenMetadata with a Databricks database service. The **Lineage** section at the end of this page explains how table matching works.
 
+### Dataflows and Snowflake Native Queries
+
+- **Dataflow Gen2 items created with continuous integration and continuous delivery (CI/CD)**: Since OpenMetadata 2.1.2, the connector ingests these dataflows. Examples are dataflows created through Git integration, deployment pipelines, or the public API. Lineage runs from the source tables to the dataflow, then to the semantic model and the report.
+- **Table lineage for these dataflows**: The connector reads their definitions through the Fabric API. Turn on the tenant setting **Service principals can call Fabric public APIs**, and give the service principal the **Contributor** role on the workspaces that hold them. Without these, the dataflows and their lineage to semantic models are still ingested, but not their lineage to source tables. The Fabric API is used only with the public cloud API URL.
+- **Snowflake native queries**: Datasets and dataflows that read Snowflake through `Value.NativeQuery` get lineage to the Snowflake tables. This includes queries that set the database and schema through Power Query parameters.
+
 ### PowerBI Account Setup
 
 Follow the steps below to configure the account setup for the PowerBI connector:
@@ -91,15 +98,9 @@ One more admin API setting, **Service principals can access admin APIs used for 
 
 Please follow the steps mentioned [here](https://docs.microsoft.com/en-us/power-bi/developer/embedded/embed-service-principal) for setting up the Azure AD application service principal.
 
-#### Step 3: Provide necessary API permissions to the Azure AD app
+#### Step 3: Check the API Permissions of the Azure AD App
 
-Go to the `Azure Ad app registrations` page, select your app and add the permissions below to the app for the PowerBI service, and grant admin consent for the same.
-
-All four permissions are required:
-- `Dashboard.Read.All`: dashboards and the tiles OpenMetadata ingests as charts.
-- `Dataset.Read.All`: datasets that OpenMetadata ingests as data models, along with their tables and columns. Without it, datamodel and lineage processing is skipped.
-- `Report.Read.All`: reports, which OpenMetadata also ingests as dashboards.
-- `Workspace.Read.All`: workspaces, which OpenMetadata stores in the project field of dashboards and data models.
+Go to the `Azure Ad app registrations` page and select your app. Do not add any PowerBI permissions to the app, and do not grant admin consent. The service principal does not use them, and PowerBI requires that an app using the Admin APIs has no admin-consent-required PowerBI permissions. Access comes from the tenant settings, the security group, and the workspace membership set up in the other steps. For more information, see [Embed Power BI content with service principal and an application secret](https://learn.microsoft.com/en-us/power-bi/developer/embedded/embed-service-principal) and [Enable service principal authentication for read-only admin APIs](https://learn.microsoft.com/en-us/fabric/admin/metadata-scanning-enable-read-only-apis).
 
 <Warning>
 Make sure that in the API permissions section, **Tenant** related permissions are not being given to the app. Please refer [here](https://stackoverflow.com/questions/71001110/power-bi-rest-api-requests-not-authorizing-as-expected) for a detailed explanation.

@@ -1,6 +1,6 @@
 ---
 title: Breaking Changes - Collaboration | Official Documentation
-description: The OpenMetadata 2.0 Task redesign, removal of the Suggestions API, standalone Announcements, the ephemeral Activity Stream and alert filter changes.
+description: The OpenMetadata 2.0 Task redesign, removal of the Suggestions API, standalone Announcements, the new Activity Stream and alert filter changes.
 sidebarTitle: Collaboration
 collate: false
 canonical: "https://docs.open-metadata.org/v2.1.x/deployment/upgrade/breaking-changes/collaboration"
@@ -18,7 +18,7 @@ permissions. Human conversations remain on `/v1/feed`.
 | Tasks | `thread_entity` (`type=Task`) | **`task_entity`** |
 | Suggestions | `suggestions` table | **`task_entity`** (`type=Suggestion`) |
 | Announcements | `thread_entity` (`type=Announcement`) | **`announcement_entity`** |
-| System activity | `thread_entity` generated rows | **`activity_stream`** (partitioned, retention-bounded) |
+| System activity | `thread_entity` generated rows | **`activity_stream`** (partitioned) |
 
 <img src="/public/images/deployment/upgrade/breaking-changes/entity-activity-feeds-and-tasks.png" alt="OpenMetadata 2.0 entity page showing the redesigned header and the Activity Feeds and Tasks tab" />
 
@@ -208,7 +208,7 @@ them in the entity header rather than only in the feed widget.
 </Warning>
 
 System-generated activity (field changes, entity created/updated) no longer lives in `thread_entity`.
-It moves to a purpose-built, time-partitioned, retention-bounded `activity_stream` table with its own
+It moves to a purpose-built, time-partitioned `activity_stream` table with its own
 API:
 
 | Endpoint | Purpose |
@@ -223,18 +223,16 @@ API:
 | `GET /v1/activity/count` | Count |
 | `PUT` / `DELETE` `/v1/activity/{id}/reaction/{reactionType}` | Reactions |
 
-### Activity is deleted after 30 days by default
+### Activity Stream Settings
 
-<Warning>
-**Behavioural — data loss on old activity.**
-</Warning>
+No released version of OpenMetadata (2.0, 2.1.0, or 2.1.1) deletes activity stream records. The `retentionDays` setting is stored, but nothing removes older events.
 
 `activityStreamConfig` is configurable globally or per domain:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | `true` | Generate activity events for this scope |
-| `retentionDays` | **`30`** | Events older than this are deleted automatically |
+| `retentionDays` | `30` | Stored, but not applied. No released version deletes events by age |
 | `excludeEventTypes` | `[]` | Event types to skip |
 | `excludeEntityTypes` | `[]` | Entity types to skip |
 | `visibility` | — | Who can see events in this scope |
@@ -246,8 +244,7 @@ Events carry `domains` inherited from the source entity, enabling domain-scoped 
 <Warning>
 Do not use the activity stream as an audit trail. For compliance history use **entity version
 history** (`/v1/{entityType}/{id}/versions`) and the **audit log** (`/v1/audit/logs`, which gains a
-searchable `search_text` column and an export endpoint in 2.0). Activity events are ephemeral by
-design.
+searchable `search_text` column and an export endpoint in 2.0).
 </Warning>
 
 ## `thread_entity` is renamed

@@ -36,6 +36,12 @@ OpenMetadata currently supports -
 - MySQL version 8.0.42 or higher
 - PostgreSQL version 15 or higher
 
+### PostgreSQL with Logical Replication
+
+A PostgreSQL database can have a publication for logical replication. AWS Database Migration Service (DMS), Debezium, and Amazon RDS blue/green deployments use one. PostgreSQL then rejects updates and deletes on tables that have no replica identity. Tables without a primary key have none by default. In earlier versions, upgrades could fail on such a database. Application runs, tag removals, and retention cleanups could fail too.
+
+Since OpenMetadata 2.0.11, the upgrade gives each table without a primary key a replica identity. It uses a unique index on columns that don't allow null values, or the full row when the table has no such index. The upgrade changes only the tables that the OpenMetadata database user owns, directly or through a role. A replica identity adds no write-ahead log (WAL) volume unless `wal_level` is `logical`.
+
 ## ElasticSearch or OpenSearch as Search Instance
 
 Our minimum specs recommendation for ElasticSearch / OpenSearch deployment is
@@ -46,16 +52,33 @@ Our minimum specs recommendation for ElasticSearch / OpenSearch deployment is
 
 ### Software Requirements
 
-OpenMetadata currently supports -
+OpenMetadata 2.0.x supports these search engine versions:
 
-- ElasticSearch version 9.x (minimum 9.0.0, recommended 9.3.0)
-- OpenSearch version 3.x (minimum 3.4.0, recommended 3.4.0 or later)
+| Search engine | Minimum | Recommended | Latest confirmed |
+|---|---|---|---|
+| Elasticsearch 9.x | 9.0.0 | 9.3.0 | 9.4.x |
+| OpenSearch 3.x | 3.4.0 | 3.4.0 or later | 3.10.x |
+
+Every OpenMetadata 2.0.x release works with these versions, so you don't need to upgrade OpenMetadata to use Elasticsearch 9.4.x or OpenSearch 3.10.x.
 
 These settings apply as well when using managed instances, such as AWS OpenSearch Service or Elastic Cloud on GCP, AWS, Azure.
 
 <Warning>
 **Use OpenSearch 3.4.0 or later.** OpenSearch 3.0 through 3.3 have a bug in their `script_score` handling that throws a NullPointerException. The staged ranking introduced in OpenMetadata 2.0 triggers it. Plain-text searches fail even when matching assets exist. A search scoped to one asset type returns an HTTP 500 error, and global search returns empty or incomplete results. Searches that use query syntax, such as `name:orders` or `orders~`, still work. OpenSearch 3.4.0 fixes the bug, and upgrading to it doesn't require a reindex. On AWS OpenSearch Service, versions 3.4 and later are available.
 </Warning>
+
+### Patch or Upgrade Your Search Engine
+
+Minor and patch upgrades of Elasticsearch or OpenSearch in the same major version don't require an OpenMetadata upgrade. For example, upgrade Elasticsearch 9.3.0 to 9.4.10, or OpenSearch 3.4.0 to 3.10.1. Upgrade the cluster in place. Search results stay the same after the upgrade, and you don't need to reindex.
+
+The minimum versions in the table still apply. This guidance covers minor and patch upgrades only, not a move to a new major version.
+
+### OpenSearch 3.8 or Later with a Restricted Search User
+
+If your OpenSearch cluster was created on version 3.8 or later, and the role of the OpenMetadata search user is limited to an index prefix, add `cluster_composite_ops` to that role's cluster permissions. OpenSearch 3.8 changed this default in its security plugin. Without it, OpenMetadata can't run its own writes. These include bulk indexing, alias swaps, and reindexing.
+
+- **Clusters upgraded in place**: A cluster upgraded to 3.8 or later from an earlier version keeps the old default role mapping and isn't affected.
+- **Scroll permission**: The role doesn't need `indices:data/read/scroll/clear`.
 
 ## Apache Airflow as Ingestion Instance
 

@@ -2,6 +2,7 @@
 title: Run the OpenAPI/REST Connector Externally
 description: Learn how to configure OpenMetadata REST API connectors using YAML. Complete documentation with examples, parameters, and best practices for seamless integration.
 sidebarTitle: Run Externally
+boost: 2
 mode: "wide"
 canonical: "https://docs.open-metadata.org/v2.1.x/connectors/api/rest/yaml"
 ---
@@ -17,7 +18,7 @@ import WorkflowConfig from '/snippets/connectors/yaml/workflow-config.mdx'
 <ConnectorDetailsHeader
 icon='/public/images/connectors/rest.webp'
 name="REST"
-stage="BETA"
+stage="PROD"
 availableFeatures={["API Endpoint", "Request Schema", "Response Schema"]}
 unavailableFeatures={[]}
 />
@@ -29,8 +30,8 @@ Configure and schedule REST metadata workflows from the OpenMetadata UI:
 ## Requirements
 ### Python Requirements
 <PythonRequirements />
-### Generate OpenAPI Schema URL
-- Generate OpenAPI schema URL for your service[OpenAPI spec](https://swagger.io/specification/#openapi-document)
+### Generate OpenAPI Schema
+- Generate an [OpenAPI specification](https://swagger.io/specification/#openapi-document) for your service. Host it at a URL, store it as a local file the ingestion environment can read, or upload it to Amazon S3.
 ## Metadata Ingestion
 ### 1. Define the YAML Config
 
@@ -46,17 +47,29 @@ Configure the source type and service name for your REST API connector.
 
 </ContentSection>
 
-<ContentSection id={2} title="Connection Type" lines="2">
+<ContentSection id={2} title="Connection Type" lines="6">
 
 **type**: Set to `Rest` for REST API connections.
 
 </ContentSection>
 
-<ContentSection id={3} title="OpenAPI Schema URL" lines="7">
+<ContentSection id={3} title="OpenAPI Schema Connection" lines="7-16">
 
-**openAPISchemaURL**: An OpenAPI schema URL typically refers to the URL where the OpenAPI Specification (OAS) document of a web service is hosted. The document defines the service's API, including available endpoints, request/response formats, authentication methods, etc. It is usually in JSON format. for e.g. `https://petstore3.swagger.io/api/v3/openapi.json`
+**openAPISchemaConnection**: The source of the OpenAPI schema. Nest exactly one of the following options under `openAPISchemaConnection`:
 
-**Token**: An authentication token to connect to an OpenAPI schema URL. It is only required if the API schema is protected or secured.
+- **openAPISchemaURL**: The URL where the OpenAPI Specification (OAS) document of the service is hosted, for example `https://petstore3.swagger.io/api/v3/openapi.json`. The document defines the service's API, including endpoints, request and response formats, and authentication methods.
+- **openAPISchemaFilePath**: The path to a local OpenAPI schema file (JSON or YAML) that the ingestion environment can read, for example `/path/to/openapi.json`. Use this when the schema isn't hosted over HTTP.
+- **openAPISchemaS3URL**: The S3 URL of the OpenAPI schema file (JSON or YAML), for example `https://<bucket>.s3.<region>.amazonaws.com/path/to/openapi.json`. This option also requires `awsCredentials` with access to the file.
+
+`openAPISchemaURL` placed directly under `config` isn't valid. The connection rejects it, so always nest the schema source under `openAPISchemaConnection`.
+
+</ContentSection>
+
+<ContentSection id={4} title="Documentation URL and Token" lines="17-18">
+
+**docURL** (optional): The URL of the API documentation for the schema, for example `https://petstore3.swagger.io/`. OpenMetadata stores it with the service so users can open the API docs.
+
+**token** (optional): An authentication token to connect to an OpenAPI schema URL. It is only required if the API schema is protected or secured.
 
 </ContentSection>
 
@@ -71,7 +84,18 @@ source:
   serviceConnection:
     config:
       type: Rest
-      openAPISchemaURL: https://docs.open-metadata.org/swagger.json
+      openAPISchemaConnection:
+        openAPISchemaURL: https://petstore3.swagger.io/api/v3/openapi.json
+      # openAPISchemaConnection:
+      #   openAPISchemaFilePath: /path/to/openapi.json
+      # openAPISchemaConnection:
+      #   openAPISchemaS3URL: https://<bucket>.s3.<region>.amazonaws.com/path/to/openapi.json
+      #   awsCredentials:
+      #     awsRegion: <aws-region>
+      #     awsAccessKeyId: <aws-access-key-id>
+      #     awsSecretAccessKey: <aws-secret-access-key>
+      # docURL: https://petstore3.swagger.io/
+      # token: <token>
 ```
 
 <SourceConfig />

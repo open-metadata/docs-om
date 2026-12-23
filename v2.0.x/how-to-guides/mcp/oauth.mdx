@@ -11,6 +11,12 @@ OpenMetadata's MCP Server supports **OAuth 2.0 authentication**, allowing you to
 
 {/* TODO: Add hero image showing OAuth login flow in action */}
 
+## SSO Requirement for MCP OAuth
+
+If OpenMetadata uses an OpenID Connect (OIDC) SSO provider, configure OpenMetadata's SSO application as a **Confidential** client. The application must have a client secret and a Web platform redirect URI for the OpenMetadata OIDC callback. A **Public** client, such as an Azure AD single-page application registration, cannot complete the browser sign-in for MCP OAuth.
+
+This requirement applies to the SSO application that OpenMetadata uses to authenticate people. It does not require the MCP client registered through Dynamic Client Registration to be confidential. For Azure-specific steps, see [Configure Azure SSO](/v2.0.x/deployment/security/azure).
+
 ## Why OAuth 2.0?
 
 | | Personal Access Token (PAT) | OAuth 2.0 |
@@ -99,7 +105,7 @@ OAuth tokens are handled entirely by your MCP client with no manual management n
 
 - **Access tokens** expire after 10 minutes. MCP clients use refresh tokens to obtain new access tokens.
 - **Refresh tokens** rotate each time the client uses them.
-- **Re-authenticate** when the current refresh token expires after 30 days of inactivity or is revoked.
+- **Re-authenticate** when the current refresh token expires or is revoked. Each refresh grants a fresh 30 days, so a client that refreshes at least once every 30 days stays signed in.
 
 To **revoke access** for an MCP client, use the OAuth 2.0 Token Revocation endpoint described under [Revoking Access](#revoking-access) below.
 
@@ -131,6 +137,9 @@ OpenMetadata's MCP OAuth implementation follows industry-standard security pract
 Set up OAuth authentication with your preferred MCP client:
 
 <CardGroup cols={2}>
+  <Card title="ChatGPT" href="/v2.0.x/how-to-guides/mcp/chatgpt">
+    Connect OpenMetadata as a custom MCP server in ChatGPT.
+  </Card>
   <Card title="Claude Desktop" href="/v2.0.x/how-to-guides/mcp/claude">
     Connect via Anthropic's AI assistant.
   </Card>
@@ -143,8 +152,20 @@ Set up OAuth authentication with your preferred MCP client:
   <Card title="Claude Code" href="/v2.0.x/how-to-guides/mcp/claude-code">
     Connect via Claude Code CLI.
   </Card>
+  <Card title="Codex" href="/v2.0.x/how-to-guides/mcp/codex">
+    Connect via OpenAI Codex CLI or its IDE extension.
+  </Card>
+  <Card title="Gemini CLI" href="/v2.0.x/how-to-guides/mcp/gemini">
+    Connect via Google's Gemini CLI.
+  </Card>
   <Card title="Goose" href="/v2.0.x/how-to-guides/mcp/goose">
     Connect via Block's open-source AI agent.
+  </Card>
+  <Card title="Databricks Genie" href="/v2.0.x/how-to-guides/mcp/databricks">
+    Connect Databricks agents through a Unity Catalog MCP Service.
+  </Card>
+  <Card title="Snowflake Cortex" href="/v2.0.x/how-to-guides/mcp/snowflake-cortex">
+    Connect Cortex Agents through a Snowflake external MCP server.
   </Card>
 </CardGroup>
 
@@ -167,6 +188,31 @@ OpenMetadata's MCP OAuth implementation uses **OAuth 2.0 Dynamic Client Registra
 | `GET /.well-known/openid-configuration` | OAuth metadata compatibility alias — serves the same RFC 8414 metadata as above for clients that only check this OIDC-conventional path (not a true OpenID Connect discovery document) |
 | `POST /mcp/register` | Dynamic client registration |
 
+## SSO Handler Not Initialized During MCP Sign-In
+
+The MCP browser sign-in can fail with the following message:
+
+```text
+SSO authentication is not available. SSO handler not initialized.
+```
+
+This error occurs when OpenMetadata's OIDC SSO configuration uses a **Public** client. MCP OAuth requires the SSO provider configuration to use a **Confidential** client.
+
+<Warning>
+Changing the SSO configuration can sign people out or lock everyone out if the replacement configuration cannot sign in. Before resetting SSO, confirm that you have a tested Basic Authentication administrator account and deployment access.
+</Warning>
+
+To correct the SSO configuration:
+
+1. In your identity provider, configure a confidential web application with a client secret and the OpenMetadata OIDC callback URL as a Web platform redirect URI.
+2. In OpenMetadata, reset the saved SSO configuration and recreate the provider with **Client Type** set to **Confidential**. **Client Type** cannot be changed after you save an SSO configuration.
+3. In OpenMetadata 2.0.10 or later, click **Test Login** and complete a successful sign-in before you save the replacement configuration. For earlier 2.0 releases, validate the new client with a separate administrator account before replacing the working configuration.
+4. Retry the connection from the MCP client.
+
+For Azure AD, do not register the OpenMetadata callback only under the **Single-page application** platform. Register it under **Web**, configure a client secret, and follow the [Azure Authorization Code flow](/v2.0.x/deployment/security/azure/auth-code-flow).
+
+As an interim option, configure the MCP client to send a [Personal Access Token or Bot JWT Token](/v2.0.x/how-to-guides/mcp#authentication) as a bearer token instead of starting OAuth. Use a Personal Access Token for a short personal test and a Bot JWT Token for unattended or recurring access.
+
 ## Token Lifetimes
 
 OAuth tokens are handled entirely by your MCP client with no manual management needed.
@@ -175,9 +221,13 @@ OAuth tokens are handled entirely by your MCP client with no manual management n
 |-----------|---------|-------|
 | **Access token** | 10 minutes | Short-lived to limit exposure. Automatically refreshed by the client |
 | **Authorization code** | 10 minutes | Single-use. Expires if the login flow stalls |
-| **Refresh token** | 30 days | Grants new access tokens without re-authentication. Expires after 30 days of inactivity |
+| **Refresh token** | 30 days | Grants new access tokens without re-authentication. Each refresh returns a new refresh token valid for another 30 days |
 
-Refresh tokens rotate each time the client uses them. Re-authenticate when the current refresh token expires after 30 days of inactivity or is revoked. To **revoke access** for an MCP client, use the OAuth 2.0 Token Revocation endpoint described under [Revoking Access](#revoking-access) below.
+Refresh tokens rotate each time the client uses them, and each new refresh token is valid for another 30 days. Re-authenticate when the current refresh token expires or is revoked.
+
+Since OpenMetadata 2.0.8, deleting a user or resetting their password ends that user's MCP sign-ins on every client at once.
+
+To **revoke access** for an MCP client, use the OAuth 2.0 Token Revocation endpoint described under [Revoking Access](#revoking-access) below.
 
 ## Rate Limits
 
@@ -198,7 +248,11 @@ Only requests whose `Origin` header exactly matches an entry in the allowlist re
 
 ## Revoking Access
 
-MCP clients can revoke an access or refresh token directly using the OAuth 2.0 Token Revocation endpoint ([RFC 7009](https://datatracker.ietf.org/doc/html/rfc7009)), advertised as `revocation_endpoint` in the OAuth discovery document. Revoking a refresh token prevents future refreshes. Already-issued access tokens are signed JWTs validated statelessly, so they can remain valid until their 10-minute expiry. There is currently no separate admin-side option to revoke an MCP client's access. Revocation is a client-initiated action using its registered credentials.
+MCP clients can revoke their own access or refresh tokens through the OAuth 2.0 Token Revocation endpoint ([RFC 7009](https://datatracker.ietf.org/doc/html/rfc7009)), advertised as `revocation_endpoint` in the OAuth discovery document. Revocation is a client-initiated action using its registered credentials. OpenMetadata 2.0 has no admin-side option to revoke an MCP client's access.
+
+- **Access tokens**: Since OpenMetadata 2.0.8, OpenMetadata stores issued access tokens. A revoked access token is refused on the next call on every OpenMetadata server. In earlier 2.0 releases, access tokens are validated statelessly and stay valid until their 10-minute expiry.
+- **Refresh tokens**: Revoking a refresh token prevents future refreshes. Since 2.0.8, it also ends the access tokens issued with it.
+- **After revoking**: The client must complete a new sign-in and consent flow.
 
 The revocation endpoint requires the client identity that [Dynamic Client Registration](#how-the-connection-works-under-the-hood) issued. Confidential clients use a `client_id` and `client_secret`. Public clients registered with `token_endpoint_auth_method: none` use their `client_id` without a secret.
 

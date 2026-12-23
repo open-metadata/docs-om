@@ -90,9 +90,9 @@ Configure the OIDC client credentials, discovery endpoint, and token behavior.
 | **Tenant** (required) | The tenant or realm identifier for a multi-tenant provider. The form marks this field as required even if your provider is single-tenant. | `your-tenant-id` or `company-realm` |
 | **Server URL** | The base URL of your OpenMetadata deployment, which OpenMetadata uses to build redirect URLs. The form fills it in from your OpenMetadata URL. | `https://openmetadata.company.com` |
 | **Callback URL** | The URL where your provider redirects after sign-in. The form fills it in as `{your-domain}/callback`. Add it to your provider's allowed redirect URIs. | `https://openmetadata.company.com/callback` |
-| **Prompt** | Controls the prompt your provider shows during sign-in: `none`, `login`, `consent`, or `select_account`. Leave it empty unless you need to force a specific behavior. OpenMetadata sends `none` itself when it re-authenticates a user silently. | Empty |
+| **Prompt** | Controls the prompt your provider shows during sign-in: `login`, `consent`, or `select_account`. Leave it empty unless you need to force a specific behavior. If you set `none`, OpenMetadata ignores it and logs a warning. OpenMetadata sends `none` itself when it re-authenticates a user silently. | Empty |
 | **Session Expiry** | How long, in seconds, a session stays valid for a confidential client. This is the OIDC-specific setting. OpenMetadata uses it only when the **Session Expiry** field in the **Advanced Configuration** card is empty. | `604800` (7 days) |
-| **End Session With Provider** | Ties the OpenMetadata session to your provider's session. See the list after this table. | Off |
+| **End Session With Provider** (Deprecated) | Ignored. The Custom OIDC form still shows this switch, but it has no effect. A confidential client's OpenMetadata session always ends with the provider's session. Each refresh uses the provider's refresh token, and a refresh token that the provider rejects ends the OpenMetadata session. | Off |
 
 For **Scope**:
 
@@ -107,13 +107,7 @@ For **Prompt**:
 - `login`: always prompt for credentials.
 - `consent`: prompt for permissions.
 - `select_account`: show the account picker.
-- `none`: silent authentication, which can fail if the user isn't signed in.
-
-For **End Session With Provider**:
-
-- When on, OpenMetadata renews the provider's tokens on the provider's schedule while the user is active, and signs the user out when the provider rejects the refresh token. A renewal never extends the session beyond the configured session expiry.
-- When off, a session lasts for the configured session expiry.
-- The sign-out depends on the provider. Keycloak revokes refresh tokens together with the provider session, and Microsoft Entra ID doesn't.
+- `none`: ignored since OpenMetadata 2.1.2. OpenMetadata logs a warning and sends no prompt, so users who are signed in at the provider still sign in without a prompt, and other users see the provider's sign-in page. **Test Login** ignores it too.
 
 Select **Show advanced credential settings** to display five more fields.
 
@@ -122,7 +116,7 @@ Select **Show advanced credential settings** to display five more fields.
 | **Use Nonce** | Adds a nonce to each request to prevent replay attacks. | Off |
 | **Disable Pkce** | Turns off Proof Key for Code Exchange. Keep it off in most cases, because PKCE adds security to the authorization code flow. | Off |
 | **Max Clock Skew** | The time difference, in seconds, that OpenMetadata tolerates between systems when it validates tokens. | `0` |
-| **Token Validity** (Deprecated) | Ignored. OpenMetadata no longer issues its own token after OIDC authentication. The browser presents the provider's ID token, and the provider sets its lifetime. | `3600` |
+| **Token Validity** (Deprecated) | Ignored. The Custom OIDC form still shows this field, but it has no effect. OpenMetadata no longer issues its own token after OIDC authentication. The browser presents the provider's ID token, and the provider sets its lifetime. | `3600` |
 | **Max Age** | The `max_age` request parameter: the maximum time, in seconds, since the user last actively authenticated at the provider. Leave it empty so the provider can reuse its own session. A value of `0` is treated as not set. To force re-authentication on every login, set **Prompt** to `login` instead. | Empty |
 
 ### Identity Configuration
