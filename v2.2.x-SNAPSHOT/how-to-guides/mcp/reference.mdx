@@ -104,6 +104,7 @@ Three rules are easy to get silently wrong with this tool:
 - **Domain Entities**: `domain`, `dataProduct`
 - **Governance Entities**: `metric`, `glossary`, `glossaryTerm`
 - **Data Quality Entities**: `testCase`, `testSuite`, `testCaseResult`
+- **Query Entities**: `query` (SQL that has run against an asset, with the assets it ran against in `queryUsedIn`). Not in the default search scope, so set `entityType` to `query` to search it.
 
 **Lifecycle times**: Since OpenMetadata 2.1.2, the response includes `lifeCycle` by default when the source reports it. The stages are `created`, `updated`, and `accessed`. Each stage has a `timestamp` in epoch milliseconds and a `utc` date in ISO 8601 format. `lifeCycle.updated` is when the asset's data last changed at the source, as read on the latest ingestion run. `updatedAt` is when its metadata last changed in OpenMetadata.
 
@@ -164,8 +165,29 @@ A range filter never matches an asset with no `lifeCycle`, such as a view or an 
     "arguments": {
       "query": "order",
       "entityType": "table",
-      "fields": "columns,queries,upstreamLineage",
+      "fields": "columns,upstreamLineage",
       "size": 5
+    }
+  }
+}
+```
+
+**Find the SQL That Has Run Against a Table**:
+
+`queries` is not a retrievable field: a table hit never includes it, even when you request it in `fields`. To read the SQL that has run against a table, search `entityType: "query"` and match the table's fully qualified name in `queryUsedIn`. Request `query` and `queryUsedIn` in `fields` to return the SQL text and the assets it ran against.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "method": "tools/call",
+  "params": {
+    "name": "search_metadata",
+    "arguments": {
+      "entityType": "query",
+      "queryFilter": "{\"bool\": {\"must\": [{\"term\": {\"entityType\": \"query\"}}, {\"match_phrase\": {\"queryUsedIn.fullyQualifiedName\": \"mysql_prod.ecommerce.public.sales_transactions\"}}]}}",
+      "fields": "query,queryUsedIn",
+      "size": 10
     }
   }
 }
