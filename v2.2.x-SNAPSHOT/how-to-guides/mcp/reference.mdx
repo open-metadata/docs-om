@@ -104,6 +104,7 @@ Three rules are easy to get silently wrong with this tool:
 - **Domain Entities**: `domain`, `dataProduct`
 - **Governance Entities**: `metric`, `glossary`, `glossaryTerm`
 - **Data Quality Entities**: `testCase`, `testSuite`, `testCaseResult`
+- **Query Entities**: `query` (SQL queries recorded in the catalog, with the assets each one is linked to in `queryUsedIn`). Queries are ingested from query logs or added by users. They are not in the default search scope, so set `entityType` to `query` to search them.
 
 **Lifecycle times**: Since OpenMetadata 2.1.2, the response includes `lifeCycle` by default when the source reports it. The stages are `created`, `updated`, and `accessed`. Each stage has a `timestamp` in epoch milliseconds and a `utc` date in ISO 8601 format. `lifeCycle.updated` is when the asset's data last changed at the source, as read on the latest ingestion run. `updatedAt` is when its metadata last changed in OpenMetadata.
 
@@ -164,7 +165,7 @@ A range filter never matches an asset with no `lifeCycle`, such as a view or an 
     "arguments": {
       "query": "order",
       "entityType": "table",
-      "fields": "columns,queries,upstreamLineage",
+      "fields": "columns,upstreamLineage",
       "size": 5
     }
   }
@@ -191,6 +192,31 @@ A range filter never matches an asset with no `lifeCycle`, such as a view or an 
 <Note>
 Results include a `similarityScore` field for each entity whenever the search backend returns a relevance score for that hit. This is the backend's raw, opaque score (not a value normalized to a 0.0–1.0 range), so absolute values vary by query and are not comparable across searches — only relative ordering within the same result set is meaningful. Higher scores indicate stronger relevance.
 </Note>
+
+**Find the Queries Linked to a Table**:
+
+`queries` is not a retrievable field: a table hit never includes it, even when you request it in `fields`. To read the SQL queries linked to a table, search `entityType: "query"` and match the table's fully qualified name in `queryUsedIn`. Request `query` and `queryUsedIn` in `fields` to return the SQL text and the assets each query is linked to.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "method": "tools/call",
+  "params": {
+    "name": "search_metadata",
+    "arguments": {
+      "entityType": "query",
+      "queryFilter": "{\"bool\": {\"must\": [{\"term\": {\"entityType\": \"query\"}}, {\"match_phrase\": {\"queryUsedIn.fullyQualifiedName\": \"mysql_prod.ecommerce.public.sales_transactions\"}}]}}",
+      "fields": "query,queryUsedIn",
+      "size": 10
+    }
+  }
+}
+```
+
+`match_phrase` matches the words of the name in order, not the exact value. It also matches a table whose name has extra words before or after it, split off by a hyphen or a space (such as `sales_transactions-archive`). It ignores case, so it also matches a name that differs only in case. Check `queryUsedIn` on each hit. To match one table exactly, use `{"term": {"queryUsedIn.id": "<table id>"}}` in place of the `match_phrase` clause. Get the table's `id` from [get_entity_details](#get_entity_details), or add `id` to `fields` in a table search.
+
+This search returns no queries if the caller's active persona scopes search. A persona scope never includes `query`. If the user agrees to search beyond the persona scope, retry with `ignorePersonaScope` set to `true`. For more information, see [Discover](#discover).
 
 ### semantic_search
 
