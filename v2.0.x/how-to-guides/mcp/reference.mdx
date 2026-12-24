@@ -98,7 +98,7 @@ Three rules are easy to get silently wrong with this tool:
 - **Domain Entities**: `domain`, `dataProduct`
 - **Governance Entities**: `metric`, `glossary`, `glossaryTerm`
 - **Data Quality Entities**: `testCase`, `testSuite`, `testCaseResult`
-- **Query Entities**: `query` (SQL that has run against an asset, with the assets it ran against in `queryUsedIn`). Not in the default search scope, so set `entityType` to `query` to search it.
+- **Query Entities**: `query` (SQL queries saved in the catalog, ingested from query logs or added by users, with the assets each one is linked to in `queryUsedIn`). Not in the default search scope, so set `entityType` to `query` to search it.
 
 **Lifecycle times**: Since OpenMetadata 2.0.11, the response includes `lifeCycle` by default when the source reports it. The stages are `created`, `updated`, and `accessed`. Each stage has a `timestamp` in epoch milliseconds and a `utc` date in ISO 8601 format. `lifeCycle.updated` is when the asset's data last changed at the source, as read on the latest ingestion run. `updatedAt` is when its metadata last changed in OpenMetadata.
 
@@ -166,27 +166,6 @@ A range filter never matches an asset with no `lifeCycle`, such as a view or an 
 }
 ```
 
-**Find the SQL That Has Run Against a Table**:
-
-`queries` is not a retrievable field: a table hit never includes it, even when you request it in `fields`. To read the SQL that has run against a table, search `entityType: "query"` and match the table's fully qualified name in `queryUsedIn`. Request `query` and `queryUsedIn` in `fields` to return the SQL text and the assets it ran against.
-
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 4,
-  "method": "tools/call",
-  "params": {
-    "name": "search_metadata",
-    "arguments": {
-      "entityType": "query",
-      "queryFilter": "{\"bool\": {\"must\": [{\"term\": {\"entityType\": \"query\"}}, {\"match_phrase\": {\"queryUsedIn.fullyQualifiedName\": \"mysql_prod.ecommerce.public.sales_transactions\"}}]}}",
-      "fields": "query,queryUsedIn",
-      "size": 10
-    }
-  }
-}
-```
-
 **Sample Response**:
 
 ```json
@@ -207,6 +186,29 @@ A range filter never matches an asset with no `lifeCycle`, such as a view or an 
 <Note>
 Results include a `similarityScore` field for each entity whenever the search backend returns a relevance score for that hit. This is the backend's raw, opaque score (not a value normalized to a 0.0–1.0 range), so absolute values vary by query and are not comparable across searches — only relative ordering within the same result set is meaningful. Higher scores indicate stronger relevance.
 </Note>
+
+**Find the Saved Queries for a Table**:
+
+`queries` is not a retrievable field: a table hit never includes it, even when you request it in `fields`. To read the SQL queries saved for a table, search `entityType: "query"` and match the table's fully qualified name in `queryUsedIn`. Request `query` and `queryUsedIn` in `fields` to return the SQL text and the assets each query is linked to.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "method": "tools/call",
+  "params": {
+    "name": "search_metadata",
+    "arguments": {
+      "entityType": "query",
+      "queryFilter": "{\"bool\": {\"must\": [{\"term\": {\"entityType\": \"query\"}}, {\"match_phrase\": {\"queryUsedIn.fullyQualifiedName\": \"mysql_prod.ecommerce.public.sales_transactions\"}}]}}",
+      "fields": "query,queryUsedIn",
+      "size": 10
+    }
+  }
+}
+```
+
+`match_phrase` matches the words of the name in order, not the whole value. A table whose name continues after a hyphen or a space, such as `sales_transactions-archive`, also matches, so check `queryUsedIn` on each hit. To match one table exactly, use `{"term": {"queryUsedIn.id": "<table id>"}}` in place of the `match_phrase` clause.
 
 ### semantic_search
 
