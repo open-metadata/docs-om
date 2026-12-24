@@ -1,0 +1,188 @@
+---
+title: Cloudberry Connector | OpenMetadata Database Integration
+description: Connect Apache Cloudberry to OpenMetadata to ingest database metadata, extract view lineage, profile data, and run data quality tests.
+sidebarTitle: Overview
+canonical: "https://docs.open-metadata.org/v2.2.x-SNAPSHOT/connectors/database/cloudberry"
+---
+
+import { ConnectorDetailsHeader } from '/snippets/components/ConnectorDetailsHeader/ConnectorDetailsHeader.jsx'
+import MetadataAgentDatabase from '/snippets/v2.2.x-SNAPSHOT/connectors/metadata-agent/database.mdx'
+import Related from '/snippets/v2.2.x-SNAPSHOT/connectors/database/related.mdx'
+
+<ConnectorDetailsHeader
+  icon="/public/images/connectors/cloudberry.png"
+  name="Cloudberry"
+  stage="BETA"
+  availableFeatures={["Metadata", "Data Profiler", "Data Quality", "View Lineage", "dbt", "Sample Data", "Auto-Classification"]}
+  unavailableFeatures={["Query Usage", "Query Log Lineage", "Stored Procedures"]}
+/>
+
+This section provides guides and references for the Cloudberry connector.
+Configure and schedule Cloudberry metadata, profiler, and data quality workflows from the OpenMetadata UI:
+
+- [Requirements](#requirements)
+- [Metadata Ingestion](#metadata-ingestion)
+- [Run Externally](/v2.2.x-SNAPSHOT/connectors/database/cloudberry/yaml)
+- [Data Quality](/v2.2.x-SNAPSHOT/connectors/database/cloudberry/yaml#data-quality)
+- [Troubleshooting](/v2.2.x-SNAPSHOT/connectors/database/cloudberry/troubleshooting)
+
+Connect to the Apache Cloudberry coordinator using its PostgreSQL-compatible protocol. Ingest databases, schemas, columns, regular tables, partitioned tables, external tables, foreign tables, views, and materialized views.
+
+Partitioned tables are represented by their parent table. Child partitions are excluded from the table list. Partition column details are omitted when any partition key uses an expression. The connector also records distribution keys and table compression settings. View lineage is extracted from view definitions after metadata ingestion.
+
+## Requirements
+
+The ingestion runtime must be able to reach the Cloudberry coordinator. For ingestion deployed through the UI, check connectivity from the ingestion container or worker, rather than only from your browser or the OpenMetadata server.
+
+Use a dedicated login role with read access. Superuser privileges aren't required. For an existing role named `om_reader`, apply the following grants as the database owner or an administrator:
+
+```sql
+GRANT CONNECT ON DATABASE analytics TO om_reader;
+```
+
+Connect to `analytics`, then grant access to each schema in scope:
+
+```sql
+GRANT USAGE ON SCHEMA warehouse TO om_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA warehouse TO om_reader;
+```
+
+To make future tables readable, run the following as the role that will create those tables, replacing `object_owner` with that role:
+
+```sql
+ALTER DEFAULT PRIVILEGES FOR ROLE object_owner IN SCHEMA warehouse
+  GRANT SELECT ON TABLES TO om_reader;
+```
+
+Repeat the grants for each target database and schema. Profiling, sampling, and data quality tests read table data. External and foreign tables also need access to their backing data sources; exclude them from profiling when those sources are unavailable.
+
+## Metadata Ingestion
+
+To ingest metadata from Cloudberry, create a service connection, configure the ingestion scope, and deploy the Metadata Agent.
+
+### Step 1: Add New Service
+
+In the left navigation bar, select **Connections** and then click **Add New Service**.
+
+<img src="/public/images/v2.2.x-SNAPSHOT/connectors/metadata-ingestion/add-new-service.png" alt="Connections page with Add New Service button highlighted" />
+
+### Step 2: Select a Service and Connector
+
+From the service type dropdown, select **Database Services**, then search for **Cloudberry** and select its connector tile.
+
+![Cloudberry connector tile in the Add New Service wizard](/public/images/v2.2.x-SNAPSHOT/connectors/cloudberry/select-cloudberry.jpg)
+
+### Step 3: Add Service Name and Description
+
+- Enter a unique, descriptive **Service Name**, such as `cloudberry_analytics`. This name identifies the service in the catalog.
+- Optional: Enter a **Description** for the service.
+
+<Note>
+The service name can't be changed after it's set.
+</Note>
+
+### Step 4: Configure Connection Options
+
+Specify your source credentials and verify the connection.
+
+#### Enter Connection Details
+
+In **Connection**, enter:
+
+| Field | Value |
+| --- | --- |
+| **Username** | Login role with access to the objects in scope, such as `om_reader`. |
+| **Host and Port** | Coordinator hostname and port, such as `cloudberry.example.com:5432`. |
+| **Database** | Required initial database, such as `analytics`. |
+
+The screenshots use a local test deployment: coordinator `cloudberry-dev:5432` and database `om_cloudberry`. Replace these values with addresses reachable from your ingestion runtime. When ingestion runs in Docker, `localhost` refers to the ingestion container itself.
+
+![Cloudberry service name and connection fields populated with a test database and reader role](/public/images/v2.2.x-SNAPSHOT/connectors/cloudberry/connection.jpg)
+
+Under **Authentication**, enter the role's **Password**. The connector exposes password authentication.
+
+Under **Scope & Options**, leave **Ingest All Databases** disabled to scan only the initial database. Enable it to discover other databases the role can connect to, then use database filters to narrow the scope. Setting a database filter alone doesn't enable discovery of other databases.
+
+![Masked password and Ingest All Databases option in the Cloudberry connection form](/public/images/v2.2.x-SNAPSHOT/connectors/cloudberry/authentication.jpg)
+
+#### Configure TLS and Driver Options (Optional)
+
+Expand **Advanced Config** when you need TLS or driver overrides:
+
+- **Connection Scheme**: `postgresql+psycopg2`.
+- **SSL Mode**: `disable`, `allow`, `prefer`, `require`, `verify-ca`, or `verify-full`. `require` requires encryption. `verify-ca` also validates the server certificate; `verify-full` additionally verifies its hostname. Both verification modes require **CA Certificate**.
+- **CA Certificate**: Upload or paste the PEM-encoded CA certificate for server certificate validation. Supply certificate contents, not a path on your workstation. With `verify-full`, use a coordinator hostname that matches the server certificate.
+- **Connection Options**: Optional key-value parameters for the SQLAlchemy connection URL.
+- **Connection Arguments**: Optional driver arguments, such as `connect_timeout: 10`.
+
+When supplying certificate contents, select an enabled **SSL Mode**. The connector rejects certificate settings if **SSL Mode** is unset or `disable`.
+
+Set the target database through **Database**. The `database` and `dbname` entries in **Connection Options** or **Connection Arguments** can't override the database selected by the connector.
+
+The local test deployment shown below has TLS disabled. For a TLS-enabled deployment, select the mode required by your server and supply its CA certificate when needed.
+
+![Cloudberry SSL Mode choices and CA certificate input under Advanced Config](/public/images/v2.2.x-SNAPSHOT/connectors/cloudberry/ssl-mode.jpg)
+
+#### Test Connection
+
+Click **Test Connection**. The five steps check access, databases, schemas, tables, and views. The view check is optional. Review any failed checks before continuing.
+
+![Cloudberry connection test results for access, databases, schemas, tables, and views](/public/images/v2.2.x-SNAPSHOT/connectors/cloudberry/test-connection.jpg)
+
+Click **Done**, then **Next: What to Ingest**.
+
+### Step 5: Configure Ingestion Options
+
+In **What to Ingest**, configure filter rules for databases, schemas, and tables.
+
+#### How Filter Patterns Work
+
+Each rule matches asset names using one of five match types:
+
+- **Contains**: Matches any name containing the value. For example, `sales` matches `my_sales_data` and `sales_2024`.
+- **Starts with**: Matches names beginning with the value. For example, `prod_` matches `prod_db` and `prod_schema`.
+- **Ends with**: Matches names ending with the value. For example, `_raw` matches `events_raw` and `logs_raw`.
+- **Is exactly**: Matches the exact name only. For example, `analytics` matches only `analytics`.
+- **Matches regex**: Matches names using a regular expression. For example, `^prod_.*_v\d+$` matches `prod_events_v1`.
+
+When include rules and exclude rules both match an asset, the exclude rule takes priority.
+
+<Tip>
+Leave custom filter rules empty to ingest all accessible assets within the configured database scope and connector defaults.
+</Tip>
+
+#### Filter Options
+
+The **Database**, **Schema**, and **Table** sections control ingestion for the corresponding asset type. Each section provides the following controls:
+
+- **Scan Mode**: Choose one of the following scan modes:
+    - **Scan all**: Ingests every asset of that type the connector can access. This is the default.
+    - **Only specific**: Enables include rules so only assets matching at least one rule are ingested.
+- **Exclude system toggle**: Use this toggle to automatically filter out system-reserved names defined by the connector, for example, **Exclude system databases** for the Databases section.
+- **Always exclude**: Add permanent exclusion rules (shown in red). OpenMetadata never ingests assets matching these rules, regardless of include rules.
+- **Preview**: View a real-time summary of what's in scope based on your current rules.
+- **Include rules**: In **Only specific** mode, click **+ Add** to define a rule. Added rules appear as chips. OpenMetadata includes an asset if it matches any rule.
+
+Template databases, `information_schema`, and `gp_toolkit` are excluded by default. The connector also skips internal `pg_*` schemas. Table filters apply to tables and views. Child partitions aren't ingested as separate tables.
+
+<Note>
+**Ingest All Databases** is disabled by default, so the configured initial database is always selected regardless of database filters. Database filters apply when this option is enabled. Databases without `CONNECT` access, or whose connection fails, are skipped.
+</Note>
+
+![Cloudberry schema exclusions and Create and Deploy action in the ingestion scope step](/public/images/v2.2.x-SNAPSHOT/connectors/cloudberry/metadata-scope.jpg)
+
+### Step 6: Create & Deploy
+
+Click **Create & Deploy** to deploy the agent and start the first metadata ingestion run.
+
+To monitor ingestion progress, go to **Connections**, select your service, and open its **Agents** tab. After the Metadata Agent succeeds, confirm that the expected databases, schemas, tables, and views appear in the catalog.
+
+## Configure Metadata Agent and Schedule Ingestion
+
+<MetadataAgentDatabase />
+
+<Note>
+Cloudberry supports lineage from view definitions. When configuring a Lineage Agent, keep **Process View Lineage** enabled and disable **Process Query Lineage** and **Process Stored Procedure Lineage**. Query-log settings don't apply.
+</Note>
+
+<Related />

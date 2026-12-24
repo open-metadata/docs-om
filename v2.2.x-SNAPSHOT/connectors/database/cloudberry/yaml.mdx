@@ -1,0 +1,292 @@
+---
+title: Run the Cloudberry Connector Externally
+description: Configure YAML workflows for Apache Cloudberry metadata ingestion, view lineage, data profiling, auto-classification, and data quality.
+sidebarTitle: Run Externally
+mode: "wide"
+canonical: "https://docs.open-metadata.org/v2.2.x-SNAPSHOT/connectors/database/cloudberry/yaml"
+---
+
+import { ConnectorDetailsHeader } from '/snippets/components/ConnectorDetailsHeader/ConnectorDetailsHeader.jsx'
+import { CodePreview, ContentPanel, ContentSection, CodePanel } from '/snippets/components/CodePreview.jsx'
+import AutoClassification from '/snippets/connectors/yaml/auto-classification.mdx'
+import DataQuality from '/snippets/connectors/yaml/data-quality.mdx'
+import DataProfiler from '/snippets/v2.2.x-SNAPSHOT/connectors/yaml/data-profiler.mdx'
+import Lineage from '/snippets/connectors/yaml/lineage.mdx'
+import IngestionSinkDef from '/snippets/connectors/yaml/ingestion-sink-def.mdx'
+import WorkflowConfigDef from '/snippets/connectors/yaml/workflow-config-def.mdx'
+import IngestionCli from '/snippets/connectors/yaml/ingestion-cli.mdx'
+import PythonRequirements from '/snippets/v2.2.x-SNAPSHOT/connectors/python-requirements.mdx'
+import ExternalIngestionDeployment from '/snippets/v2.2.x-SNAPSHOT/connectors/external-ingestion-deployment.mdx'
+import IngestionSink from '/snippets/connectors/yaml/ingestion-sink.mdx'
+import WorkflowConfig from '/snippets/connectors/yaml/workflow-config.mdx'
+import SourceConfigDef from '/snippets/connectors/yaml/database/source-config-def.mdx'
+import SourceConfig from '/snippets/connectors/yaml/database/source-config.mdx'
+
+<ConnectorDetailsHeader
+  icon="/public/images/connectors/cloudberry.png"
+  name="Cloudberry"
+  stage="BETA"
+  availableFeatures={["Metadata", "Data Profiler", "Data Quality", "View Lineage", "dbt", "Sample Data", "Auto-Classification"]}
+  unavailableFeatures={["Query Usage", "Query Log Lineage", "Stored Procedures"]}
+/>
+
+This section provides guides and references for the Cloudberry connector.
+Configure Cloudberry workflows externally with YAML:
+
+- [Requirements](#requirements)
+- [Metadata Ingestion](#metadata-ingestion)
+- [Lineage](#lineage)
+- [Data Profiler](#data-profiler)
+- [Auto Classification](#auto-classification)
+- [Data Quality](#data-quality)
+- [dbt Integration](#dbt-integration)
+
+<ExternalIngestionDeployment />
+
+## Requirements
+
+Apply the [Cloudberry access grants](/v2.2.x-SNAPSHOT/connectors/database/cloudberry#requirements) and make the coordinator reachable from the machine or container running ingestion.
+
+Use an OpenMetadata ingestion bot JWT token authorized to create or update the service, entities, lineage, and profiles in scope. Inject credentials through your runtime's secret configuration.
+
+### Python Requirements
+
+<PythonRequirements />
+
+Install the Cloudberry extra at the same version as your OpenMetadata server. Replace `<server-version>` with that version:
+
+```bash
+pip3 install "openmetadata-ingestion[cloudberry]==<server-version>"
+```
+
+The `cloudberry` extra installs the PostgreSQL driver dependencies used by this connector.
+
+## Metadata Ingestion
+
+All connectors are defined as JSON Schemas. For connection fields, see the [Cloudberry connection JSON Schema](https://github.com/open-metadata/OpenMetadata/blob/main/openmetadata-spec/src/main/resources/json/schema/entity/services/connections/database/cloudberryConnection.json).
+
+Create a YAML configuration that connects to Cloudberry and sends metadata to OpenMetadata. The workflow follows the [ingestion workflow JSON Schema](https://github.com/open-metadata/OpenMetadata/blob/main/openmetadata-spec/src/main/resources/json/schema/metadataIngestion/workflow.json).
+
+### 1. Define the YAML Config
+
+Set `CLOUDBERRY_HOST_PORT`, `CLOUDBERRY_DATABASE`, `CLOUDBERRY_USERNAME`, and `CLOUDBERRY_PASSWORD` in the ingestion environment. For certificate and hostname validation, set `sslMode: verify-full`, set `CLOUDBERRY_CA_CERTIFICATE` to the PEM certificate contents, and uncomment `sslConfig`.
+
+In the shared workflow configuration below, replace the example server URL and `{bot_jwt_token}` with your OpenMetadata API URL and ingestion bot token.
+
+<Note>
+Cloudberry doesn't extract stored procedures or source tags. In the shared source configuration, uncomment `includeStoredProcedures` and `includeTags` and set both to `false` before running the workflow.
+</Note>
+
+<CodePreview>
+
+<ContentPanel>
+
+<ContentSection id={1} title="Source Configuration" lines="1-3">
+
+Set **type** to `cloudberry`. Use the same **serviceName** in the metadata, lineage, profiler, and auto-classification workflows.
+
+</ContentSection>
+
+<ContentSection id={2} title="Service Type" lines="6">
+
+Set the connection **type** to `Cloudberry`.
+
+</ContentSection>
+
+<ContentSection id={3} title="Connection Scheme" lines="7">
+
+**scheme**: The SQLAlchemy driver scheme is `postgresql+psycopg2`.
+
+</ContentSection>
+
+<ContentSection id={4} title="Host and Port" lines="8">
+
+**hostPort**: Coordinator hostname and port, such as `cloudberry.example.com:5432`. The coordinator must be reachable from the ingestion runtime.
+
+</ContentSection>
+
+<ContentSection id={5} title="Database" lines="9">
+
+**database**: Required initial database. Only this database is scanned unless `ingestAllDatabases` is enabled.
+
+</ContentSection>
+
+<ContentSection id={6} title="Username" lines="10">
+
+**username**: Login role with read access to the databases, schemas, and tables in scope.
+
+</ContentSection>
+
+<ContentSection id={7} title="Authentication" lines="11-12">
+
+**authType**: Supply the role's **password** under `authType`.
+
+</ContentSection>
+
+<ContentSection id={8} title="SSL Mode" lines="13">
+
+**sslMode**: Choose `disable`, `allow`, `prefer`, `require`, `verify-ca`, or `verify-full`. `prefer` attempts TLS but permits an unencrypted connection when the server doesn't support TLS. Use `verify-full` to validate the server certificate and hostname.
+
+</ContentSection>
+
+<ContentSection id={9} title="SSL Configuration" lines="14-15">
+
+**sslConfig**: For `verify-ca` or `verify-full`, **caCertificate** is required and must contain the PEM-encoded CA certificate. The connector materializes certificate contents in the ingestion runtime. Don't supply a path on your workstation. Certificate settings require an explicit `sslMode` other than `disable`. With `verify-full`, use a coordinator hostname matching the server certificate.
+
+</ContentSection>
+
+<ContentSection id={10} title="Ingest All Databases" lines="16">
+
+**ingestAllDatabases**: Disabled by default. Enable it to discover databases the role can connect to, then narrow discovery with `databaseFilterPattern`. Database filters alone don't enable discovery.
+
+</ContentSection>
+
+<ContentSection id={11} title="Connection Options" lines="17">
+
+**connectionOptions**: Optional key-value parameters for the SQLAlchemy connection URL.
+
+</ContentSection>
+
+<ContentSection id={12} title="Connection Arguments" lines="18-19">
+
+**connectionArguments**: Optional driver arguments, such as `connect_timeout: 10`.
+
+</ContentSection>
+
+<ContentSection id={13} title="Database Filter Pattern" lines="20-22">
+
+**databaseFilterPattern**: Include or exclude databases with regular expressions when `ingestAllDatabases` is enabled. Template databases are excluded by default. With `ingestAllDatabases: false`, the configured initial database is always selected regardless of these filters.
+
+</ContentSection>
+
+<ContentSection id={14} title="Schema Filter Pattern" lines="23-25">
+
+**schemaFilterPattern**: Include or exclude schemas with regular expressions. The default exclusions are `^information_schema$`, `^gp_toolkit$`, and `^pg_.*`. The connector also skips internal schemas during discovery.
+
+</ContentSection>
+
+<ContentSection id={15} title="Table Filter Pattern" lines="26-28">
+
+**tableFilterPattern**: Include or exclude tables and views with regular expressions. Child partitions aren't ingested as separate tables.
+
+</ContentSection>
+
+<ContentSection id={16} title="Source Config" lines="29-81">
+
+<SourceConfigDef />
+
+</ContentSection>
+
+<ContentSection id={17} title="Sink Configuration" lines="82-84">
+
+<IngestionSinkDef />
+
+</ContentSection>
+
+<ContentSection id={18} title="Workflow Configuration" lines="85-101">
+
+<WorkflowConfigDef />
+
+</ContentSection>
+
+</ContentPanel>
+
+<CodePanel fileName="cloudberry_config.yaml">
+
+```yaml
+source:
+  type: cloudberry
+  serviceName: cloudberry
+  serviceConnection:
+    config:
+      type: Cloudberry
+      scheme: postgresql+psycopg2
+      hostPort: "${CLOUDBERRY_HOST_PORT}"
+      database: "${CLOUDBERRY_DATABASE}"
+      username: "${CLOUDBERRY_USERNAME}"
+      authType:
+        password: "${CLOUDBERRY_PASSWORD}"
+      sslMode: prefer
+      # sslConfig:
+      #   caCertificate: "${CLOUDBERRY_CA_CERTIFICATE}"
+      ingestAllDatabases: false
+      # connectionOptions: {}
+      # connectionArguments:
+      #   connect_timeout: 10
+      # databaseFilterPattern:
+      #   includes: []
+      #   excludes: ['^template1$', '^template0$']
+      # schemaFilterPattern:
+      #   includes: []
+      #   excludes: ['^information_schema$', '^gp_toolkit$', '^pg_.*']
+      # tableFilterPattern:
+      #   includes: []
+      #   excludes: ['^tmp_.*']
+```
+
+<SourceConfig />
+
+<IngestionSink />
+
+<WorkflowConfig />
+
+</CodePanel>
+
+</CodePreview>
+
+### Cloudberry Ingestion Behavior
+
+Set the initial database through `source.serviceConnection.config.database`. The `database` and `dbname` entries in `connectionOptions` or `connectionArguments` can't override the database selected for an operation. With `ingestAllDatabases: true`, databases without `CONNECT` access, or whose connection fails, are skipped.
+
+With `markDeletedTables: true`, Cloudberry marks missing tables and views as soft-deleted in the OpenMetadata catalog only after their schema's table and view inventories complete successfully. Both `includeTables` and `includeViews` must be enabled. Failed or partial inventories skip cleanup for that schema. A discovered table is retained if extracting its details fails.
+
+<IngestionCli />
+
+The metadata workflow includes regular tables, partitioned parent tables, external tables, foreign tables, views, and materialized views.
+
+## Cloudberry Lineage Settings
+
+Run metadata ingestion first so OpenMetadata contains the views, their definitions, and their source tables. Cloudberry parses view definitions using the PostgreSQL dialect.
+
+Before running the shared lineage example below, add the same `workflowConfig` used for metadata ingestion and set these values under `source.sourceConfig.config`:
+
+```yaml
+processViewLineage: true
+processQueryLineage: false
+processStoredProcedureLineage: false
+overrideViewLineage: false
+```
+
+<Note>
+Cloudberry doesn't collect database query logs or stored procedure lineage. The query-log duration, result limit, and query-log file settings in the shared reference don't apply to this view-only workflow. Keep query and stored procedure lineage disabled.
+</Note>
+
+<Lineage connector="cloudberry" />
+
+## Cloudberry Profiler Settings
+
+Run metadata ingestion first. The profiler retrieves the service connection and credentials using `serviceName: cloudberry`. Add the same `workflowConfig` used for metadata ingestion to the shared example before running it.
+
+Start with a small table filter and tune sampling before expanding the scan. Leave `includeViews` disabled until you've checked query costs. External and foreign tables may require access to their backing data sources. If you enable `useStatistics`, refresh Cloudberry statistics with `ANALYZE`. Catalog row counts are estimates.
+
+<DataProfiler connector="cloudberry" />
+
+## Cloudberry Auto-Classification Settings
+
+Add the same `workflowConfig` used for metadata ingestion to the shared example below. The workflow uses the connector's SQLAlchemy sampler to classify column data.
+
+<AutoClassification connector="cloudberry" />
+
+## Cloudberry Data Quality Settings
+
+Run metadata ingestion before executing data quality tests. The Cloudberry login role needs `SELECT` on the tables being tested. The ingestion bot must be able to retrieve the service connection, create test cases, and publish test results.
+
+In the shared example below, set `serviceName` to `cloudberry` and replace `entityFullyQualifiedName` with your table's fully qualified name, such as `cloudberry.analytics.warehouse.orders`. Replace the sample test names, column names, and expected values with those for your table. Use the same `workflowConfig`, including the server URL and bot token, as for metadata ingestion.
+
+Cloudberry supports SQL-based table and column tests, including row counts, null checks, uniqueness, ranges, allowed values, regular expressions, and custom SQL. Tests use the database of the target table, which can differ from the initial database configured for the service.
+
+<DataQuality />
+
+## dbt Integration
+
+Ingest Cloudberry metadata before importing dbt artifacts so models can be matched to the catalog tables. For configuration, see [dbt Integration](/v2.2.x-SNAPSHOT/connectors/database/dbt).
