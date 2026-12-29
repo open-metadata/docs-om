@@ -1,0 +1,70 @@
+---
+title: Cloudberry Troubleshooting | OpenMetadata Connector
+description: Resolve Apache Cloudberry connection, permission, metadata discovery, view lineage, profiler, and data quality issues in OpenMetadata.
+sidebarTitle: Troubleshooting
+canonical: "https://docs.open-metadata.org/v2.2.x-SNAPSHOT/connectors/database/cloudberry/troubleshooting"
+---
+
+import Troubleshooting from '/snippets/v2.2.x-SNAPSHOT/connectors/troubleshooting.mdx'
+
+<Troubleshooting />
+
+## Cloudberry-Specific Issues
+
+The following issues are specific to the Cloudberry connector.
+
+### Cloudberry Is Missing from the Connector List
+
+Use matching OpenMetadata server and ingestion package versions that include the Cloudberry connector. Updating only the server doesn't update the Python connector in an ingestion worker. Install the `openmetadata-ingestion[cloudberry]` package at the version matching your server.
+
+### Connection Test Fails
+
+- Check the coordinator hostname and port from the ingestion runtime. A published Docker port used from your workstation can differ from the container hostname and port used by ingestion.
+- Confirm that the initial **Database** exists, the role can log in, and the role has `CONNECT` permission.
+- Check Cloudberry's host authentication rules and the selected TLS mode. Both `verify-ca` and `verify-full` require **CA Certificate**. With `verify-full`, the hostname must match the server certificate. Supply the PEM CA certificate contents.
+- If certificate settings are present, set an enabled **SSL Mode**. Leaving it unset or selecting `disable` causes validation to fail. If the ingestion runtime can't write temporary certificate files, the connection also fails. Check its temporary-directory permissions.
+- Review the individual database, schema, table, and view capability checks in **Test Connection**.
+
+See [connection settings and permissions](/v2.2.x-SNAPSHOT/connectors/database/cloudberry#requirements).
+
+### A Database or Table Is Missing
+
+**Ingest All Databases** is disabled by default. Without it, the configured initial database is always selected regardless of database filters. When enabled, discovery applies those filters and scans databases the login role can connect to. Databases without `CONNECT` access, or whose connection fails, are skipped. Review ingestion logs for the affected database.
+
+Check the database, schema, and table filters, then check `USAGE` and `SELECT` grants for the ingestion role. The connector skips internal schemas and child partitions. A partitioned table appears once. Partition column details are omitted when any partition key uses an expression.
+
+Views and materialized views require view ingestion to be enabled in the Metadata Agent. External tables are identified from Cloudberry catalog metadata; superuser access to `pg_exttable` isn't required for discovery.
+
+### Dropped Tables Aren't Marked as Deleted
+
+Enable `markDeletedTables`, `includeTables`, and `includeViews` in the metadata workflow. Cleanup requires a complete table and view inventory for the schema. If listing tables, views, or materialized views fails, cleanup is skipped for that schema. A discovered table is retained when extracting its details fails.
+
+Resolve the ingestion errors and rerun the Metadata Agent. For the YAML settings, see [Cloudberry Ingestion Behavior](/v2.2.x-SNAPSHOT/connectors/database/cloudberry/yaml#cloudberry-ingestion-behavior).
+
+### Compression Settings Are Missing
+
+Check ingestion errors for the affected table or schema. A compression lookup or update failure is reported while processing continues for other tables and schemas. Resolve the reported catalog access or metadata update error, then rerun ingestion.
+
+### View Lineage Is Missing
+
+Run metadata ingestion before the Lineage Agent and verify that OpenMetadata contains the view definition and its source tables. Enable **Process View Lineage**. The Cloudberry connector doesn't collect database query history; query-log settings don't add that capability.
+
+See the [view-only lineage YAML example](/v2.2.x-SNAPSHOT/connectors/database/cloudberry/yaml#lineage).
+
+### Profiling Fails or Takes Too Long
+
+Confirm that metadata ingestion has completed and that the profiler can retrieve the service credentials. The ingestion role needs `SELECT` permission on the tables being profiled.
+
+Start with a small set of regular tables. Exclude external and foreign tables whose backing sources are unavailable, and leave **Include Views** disabled until you have checked the cost of their queries. Reduce the number of tables or metrics, tune sampling, and configure a profiler timeout. Set driver or database query timeouts as appropriate for your environment.
+
+If **Use System Table Statistics** is enabled, refresh statistics with `ANALYZE`. Catalog row counts are estimates; use computed metrics when you need measured row counts.
+
+See the [profiler YAML example](/v2.2.x-SNAPSHOT/connectors/database/cloudberry/yaml#data-profiler).
+
+### Data Quality Tests Fail
+
+Run metadata ingestion first and confirm that the target table appears in OpenMetadata. Set `entityFullyQualifiedName` to the table's full name in the catalog, including its service, database, schema, and table names. The test runner connects to that table's database.
+
+Confirm that the Cloudberry role has `CONNECT` on the target database, `USAGE` on its schema, and `SELECT` on the table. The ingestion bot must be able to retrieve the service connection and publish test results. For external or foreign tables, check access to the backing data source.
+
+For configuration and execution, see [Cloudberry Data Quality](/v2.2.x-SNAPSHOT/connectors/database/cloudberry/yaml#data-quality).
