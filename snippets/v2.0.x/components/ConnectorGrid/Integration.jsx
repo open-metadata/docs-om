@@ -62,7 +62,6 @@ export const Integrations = () => {
                 { name: 'SAS', image: '/public/images/connectors/sas.webp', link: '/v2.0.x/connectors/database/sas' },
                 { name: 'SQL Lite', image: '/public/images/connectors/sqlite.webp', link: '/v2.0.x/connectors/database/sqlite' },
                 { name: 'BurstIQ', image: '/public/images/connectors/burstiq.webp', link: '/v2.0.x/connectors/database/burstiq' },
-                { name: 'Epic', image: '/public/images/connectors/epic.png', link: '/v2.0.x/connectors/database/epic' },
                 { name: 'QuestDB', image: '/public/images/connectors/questdb.png', link: '/v2.0.x/connectors/database/questdb' },
                 { name: 'StarRocks', image: '/public/images/connectors/starrocks.webp', link: '/v2.0.x/connectors/database/starrocks' },
             ],
